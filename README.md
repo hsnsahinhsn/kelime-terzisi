@@ -19,14 +19,24 @@ Araç iki işi yapar:
 
 Doğallık puanı, kör hakemin metni insan yazısı sayma olasılığıdır (0-100).
 
-Düzeltici (sürüm 1.3), geliştirmede hiç görülmemiş 75 görevde sınandı. Taslaklar üç yapay zekâ modeliyle yazıldı (Claude Opus, Claude Sonnet ve GPT, her biri 25 taslak). Düzeltmeler kör bir GPT hakemiyle puanlandı. Anlam, iki ayrı kör GPT denetimiyle kaynak taslağa karşı denetlendi.
+Düzeltici, geliştirmede hiç görülmemiş görevlerle sınanır. Taslaklar üç yapay zekâ modeliyle yazılır (Claude Opus, Claude Sonnet ve GPT, her biri 25 taslak). Düzeltmeler kör bir GPT hakemiyle puanlanır. Anlam, kör GPT denetimleriyle kaynak taslağa karşı denetlenir.
 
-- Doğallıkta yalın istem ("yapay zekâ izlerini gider") ortalama 8,0 puan (yüzde 28) geçildi. %95 aralık 4,8 ile 11,4 puandır. Düzeltici 75 görevin 50'sinde daha yüksek, 12'sinde daha düşük puan aldı.
-- Yalnız Claude'un yazdığı 50 taslakta kazanç 4,5 puandır (yüzde 16). GPT taslaklarında kazanç 14,9 puandır; hakem de GPT olduğu için bu sayı ayrı verilir.
-- İki kör denetimin toplamında ağır anlam hatası düzelticide 11, yalın istemde 39 bulundu.
-- Sınavdan önce iki ölçüt konmuştu: en az yüzde 30 doğallık ve yalından fazla olmayan ağır anlam hatası. Anlam ölçütü tuttu, doğallık ölçütü 0,5 puanla tutmadı.
+Son sınav (sürüm 1.4.1, 75 yeni görev):
+
+- Doğallıkta yalın istem ("yapay zekâ izlerini gider") ortalama 7,0 puan (yüzde 22) geçildi. %95 aralık 4,1 ile 9,8 puandır. Düzeltici 75 görevin 53'ünde daha yüksek, 21'inde daha düşük puan aldı.
+- Hakem metinleri iki kez puanladı. Kazanç bir koşuda 6,7, öbür koşuda 7,3 puan çıktı.
+- Kazanç Claude taslaklarında yüzde 23, GPT taslaklarında yüzde 21'dir.
+- Kazanç türe göre değişir. Rapor, sosyal medya, ajan yanıtı, anlatı, akademik ve e-posta türlerinde 10 ile 17 puandır. Blog, hukuk, ansiklopedik ve haber türlerinde yaklaşık sıfırdır. Her türde 5 ile 10 görev vardır, bu yüzden tür sayıları tek başına güvenilir değildir.
+- Geçerli kör anlam denetiminde ağır anlam hatası düzelticide 17, yalın istemde 30 bulundu. İkinci denetimin yanıtı biçim hatası yüzünden sayılmadı.
 - Düzeltici metin başına ortalama 5 dakika çalıştı (Claude, xhigh eforla).
-- Sürüm 1.4'ün akışı 1.3 ile aynıdır. Tek fark, yazar notunun düzeltmeden önce ayrılmasıdır. Sınavda not iki metinde korunmuştu ve bu metinler çok düşük puan almıştı. Sınavın notlu 9 taslağında yeniden ölçüldü: notu ayrılan bir metnin puanı 5'ten 38'e çıktı. Öbür metinlerdeki farklar düzelticinin her koşuda biraz farklı yazmasından gelir.
+
+Önceki sınav (sürüm 1.3, başka 75 görev):
+
+- Doğallıkta kazanç 8,0 puandı (yüzde 28, %95 aralık 4,8 ile 11,4). Yalnız Claude taslaklarında kazanç yüzde 16, GPT taslaklarında 14,9 puandı.
+- İki kör denetimin toplamında ağır anlam hatası düzelticide 11, yalın istemde 39 bulundu.
+- Sürüm 1.4'ün akışı 1.3 ile aynıdır. Tek fark, yazar notunun düzeltmeden önce ayrılmasıdır. Bu sınavda not iki metinde korunmuştu ve bu metinler çok düşük puan almıştı. Sınavın notlu 9 taslağında yeniden ölçüldü: notu ayrılan bir metnin puanı 5'ten 38'e çıktı. Öbür metinlerdeki farklar düzelticinin her koşuda biraz farklı yazmasından gelir.
+
+İki sınavdan önce de iki ölçüt konmuştu: en az yüzde 30 doğallık ve yalından fazla olmayan ağır anlam hatası. Anlam ölçütü ikisinde de tuttu, doğallık ölçütü tutmadı.
 
 Yazım istemi 50 taslakta, aynı görevin yalın istemle yazılmış taslağıyla karşılaştırıldı. İki kör yapay zekâ hakemi puanladı.
 
