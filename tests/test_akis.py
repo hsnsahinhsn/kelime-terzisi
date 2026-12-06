@@ -130,6 +130,80 @@ class AkisTest(unittest.TestCase):
         self.assertTrue(all(x.get("kaynak") for x in sonuc.adimlar if x["adim"] == "okur"))
         self.assertEqual(akis.yeniden_istem("m", TUR, ["a"], "g"), akis.yeniden_istem("m", TUR, ["a"], "g", kaynak=None))
 
+    def test_okur_koruma_listesi_kaynaktan_bir_kez_cikar_ve_okur_turlarina_girer(self):
+        # v1.5 denemesi (23.11.2026): koruma listesi kaynaktan yazar modeliyle bir kez çıkarılır; ilk yazım ve bilgi
+        # onarımı görmez, her okur turunun (son okur dahil) yeniden yazımı görür.
+        maddeler = ["Toplantı salı günü saat üçte başlar.", " ikinci  madde ", "Toplantı salı günü saat üçte başlar."]
+        self.okur.return_value = okur_yaniti(["Toplantı"])
+        self.yazar.side_effect = ["ilk", json.dumps(dict(koru=[*maddeler, "", 5])), "birinci tur", "ikinci tur", "son"]
+        sonuc = self.duzelt(anlam="yok", okur_kilit=False, okur_turu=2, son_okur=1, okur_koruma=True)
+        beklenen = ["Toplantı salı günü saat üçte başlar.", "ikinci madde"]
+        self.assertEqual(self.yazar.call_args_list[1], call(akis.koruma_istem(KAYNAK, TUR)))
+        self.assertNotIn(akis.KORUMA, self.yazar.call_args_list[0].args[0])
+        for i, once in ((2, "ilk"), (3, "birinci tur"), (4, "ikinci tur")):
+            istem = self.yazar.call_args_list[i].args[0]
+            self.assertEqual(istem, akis.yeniden_istem(once, TUR, ["Toplantı"], "Ritim eşit.", kilit=False, koruma=beklenen))
+            self.assertIn(akis.KORUMA + "- " + beklenen[0] + "\n- " + beklenen[1] + "\n", istem)
+        self.assertEqual(sonuc.metin, "son")
+        self.assertEqual([x["adim"] for x in sonuc.adimlar],
+                         ["ilk_yazim", "bilgi", "koruma", "okur", "bilgi", "okur", "bilgi", "okur", "bilgi"])
+        self.assertEqual(sonuc.adimlar[2]["maddeler"], beklenen)
+        self.assertTrue(all(x["koruma"] == 2 for x in sonuc.adimlar if x["adim"] == "okur"))
+        self.assertEqual(akis.yeniden_istem("m", TUR, ["a"], "g"), akis.yeniden_istem("m", TUR, ["a"], "g", koruma=None))
+        self.assertEqual(akis.yeniden_istem("m", TUR, ["a"], "g"), akis.yeniden_istem("m", TUR, ["a"], "g", koruma=[]))
+
+    def test_okur_yapi_yalniz_yapi_turlerinde_okur_turlarina_girer(self):
+        # v1.5 denemesi (24.11.2026): YAPI cümlesi "geri kalanına dokunma" cümlesinin yerine girer; ilk yazım görmez.
+        self.okur.return_value = okur_yaniti(["Toplantı"])
+        for tur in sorted(akis.YAPI_TURLERI):
+            with self.subTest(tur=tur):
+                self.yazar.reset_mock()
+                self.yazar.side_effect = ["ilk", "birinci tur", "son"]
+                sonuc = akis.duzelt(KAYNAK, tur, self.yazar, self.okur, self.denetci, anlam="yok", okur_kilit=False,
+                                    son_okur=1, okur_yapi=True)
+                for i, once in ((1, "ilk"), (2, "birinci tur")):
+                    istem = self.yazar.call_args_list[i].args[0]
+                    self.assertEqual(istem, akis.yeniden_istem(once, tur, ["Toplantı"], "Ritim eşit.", kilit=False, yapi=True))
+                    self.assertIn(akis.YAPI, istem)
+                    self.assertNotIn("geri kalanına gerekmedikçe dokunma", istem)
+                self.assertNotIn(akis.YAPI, self.yazar.call_args_list[0].args[0])
+                self.assertTrue(all(x.get("yapi") for x in sonuc.adimlar if x["adim"] == "okur"))
+        self.yazar.reset_mock()
+        self.yazar.side_effect = ["ilk", "birinci tur"]
+        sonuc = self.duzelt(anlam="yok", okur_kilit=False, okur_yapi=True)  # teknik: yapı türü değil
+        self.assertEqual(akis.YAPI_TURLERI, {"ansiklopedik", "blog"})  # haber ve hukukta kazanç yoktu (24.11.2026)
+        self.assertTrue(all(akis.YAPI not in c.args[0] for c in self.yazar.call_args_list))
+        self.assertNotIn("yapi", sonuc.adimlar[2])
+        self.okur.return_value = okur_yaniti()  # okur yer göstermezse yeniden yazım yok, yapı kaydı da yok
+        self.yazar.side_effect = ["ilk"]
+        sonuc = akis.duzelt(KAYNAK, "blog", self.yazar, self.okur, self.denetci, anlam="yok", okur_kilit=False,
+                            okur_yapi=True)
+        self.assertNotIn("yapi", sonuc.adimlar[2])
+        self.assertEqual(akis.yeniden_istem("m", TUR, ["a"], "g"), akis.yeniden_istem("m", TUR, ["a"], "g", yapi=False))
+        self.assertIn("Metnin geri kalanına gerekmedikçe dokunma. Kullanıcıya", akis.yeniden_istem("m", TUR, ["a"], "g"))
+
+    def test_okur_koruma_kapaliyken_liste_yok(self):
+        self.okur.return_value = okur_yaniti(["Toplantı"])
+        sonuc = self.duzelt(anlam="yok", okur_kilit=False)
+        self.assertTrue(all(akis.KORUMA not in c.args[0] for c in self.yazar.call_args_list))
+        self.assertNotIn("koruma", sonuc.adimlar[2])
+        self.assertNotIn("koruma", [x["adim"] for x in sonuc.adimlar])
+
+    def test_koruma_bozuk_yaniti_yineler_ve_ikinci_hatada_durur(self):
+        self.okur.return_value = okur_yaniti(["Toplantı"])
+        self.yazar.side_effect = ["ilk", "liste yok", '{"koru": ["a"]}', "yeniden"]
+        sonuc = self.duzelt(anlam="yok", okur_kilit=False, okur_koruma=True)
+        self.assertEqual(sonuc.adimlar[2]["maddeler"], ["a"])
+        self.assertEqual(self.yazar.call_count, 4)
+        for kotu in ('{"koru": []}', '{"koru": "a"}', "{}"):
+            with self.subTest(kotu=kotu):
+                self.yazar.side_effect = ["ilk", kotu, kotu]
+                with self.assertRaises(akis.AkisHatasi):
+                    self.duzelt(anlam="yok", okur_kilit=False, okur_koruma=True)
+        self.yazar.side_effect = ["ilk", json.dumps(dict(koru=[str(i) for i in range(40)])), "yeniden"]
+        sonuc = self.duzelt(anlam="yok", okur_kilit=False, okur_koruma=True)
+        self.assertEqual(sonuc.adimlar[2]["maddeler"], [str(i) for i in range(40)])  # sınır yok, hiçbiri düşmez
+
     def test_tur_anlam_kipi_yalniz_bilgi_turlerini_onarir(self):
         yanit = json.dumps({"envanter": [
             {"kaynakta": "Tarihi bildirin.", "duzeltmede": "Değişirse bildirin.", "durum": "farkli", "tur": "kosul",
@@ -266,6 +340,21 @@ class AkisTest(unittest.TestCase):
             self.duzelt(anlam_model=self.anlam)
         self.anlam.assert_called_once()
 
+    def test_yalin_tur_tek_yalin_cagri(self):
+        self.yazar.return_value = "Düzeltilmiş haber."
+        sonuc = akis.duzelt(KAYNAK, "haber", self.yazar, self.okur, self.denetci, yama_turu=3, son_okur=1,
+                            okur_yapi=True, yalin_turler=frozenset({"haber"}))
+        self.assertEqual(self.yazar.call_args_list, [call(akis.yalin_istem(KAYNAK, "haber"))])
+        self.okur.assert_not_called()
+        self.denetci.assert_not_called()
+        self.orn.assert_not_called()
+        self.assertEqual((sonuc.metin, sonuc.adimlar, sonuc.yazar_notu), ("Düzeltilmiş haber.", [dict(adim="yalin")], ""))
+
+    def test_yalin_tur_disi_tam_akis(self):
+        self.duzelt(anlam="yok", yalin_turler=frozenset({"haber"}))
+        self.assertTrue(self.okur.called)
+        self.assertNotEqual(self.yazar.call_args_list[0], call(akis.yalin_istem(KAYNAK, TUR)))
+
     def test_bos_yazim_hata_verir(self):
         self.yazar.return_value = " \n "
         with self.assertRaisesRegex(akis.AkisHatasi, "boş metin"):
@@ -342,29 +431,75 @@ class KomutTest(unittest.TestCase):
         self.assertEqual([x["kip"] for x in sonuc["adimlar"][-2:]], list(akis.ANLAM_DONGULERI[akis.ANLAM_VARSAYILAN]))
 
     def test_istem_v11_ilk_istemle_ayni(self):
-        orn = ["Bir insan örneği."]
+        orn, tur = ["Bir insan örneği."], "eposta"  # eposta tam akıştan ve örneklerden geçer (TUR yalın türdür)
         with patch.object(akis, "ornekler", return_value=orn), patch.object(model, "claude") as fabrika:
-            cikti = self.calis("istem", "-", "--tur", TUR, "--v11")
-        self.assertEqual(cikti, duzeltici.istem(KAYNAK, TUR, denetle(KAYNAK, TUR), orn,
+            cikti = self.calis("istem", "-", "--tur", tur, "--v11")
+        self.assertEqual(cikti, duzeltici.istem(KAYNAK, tur, denetle(KAYNAK, tur), orn,
                                                kip="kisa", taban=None, bulgu=False, kilit=True))
         self.assertIn(duzeltici.ILK_KILIT, cikti)
         fabrika.assert_not_called()
 
     def test_duzelt_urun_akisini_kullanir(self):
-        self.assertEqual(akis.URUN_AKISI, dict(okur_kilit=False, son_okur=1, yama_turu=3))
+        self.assertEqual(akis.URUN_AKISI, dict(okur_kilit=False, son_okur=1, yama_turu=3, okur_yapi=True,
+                                               yalin_turler=frozenset({"haber", "akademik", "blog", "hukuk",
+                                                                       "teknik", "sosyal"})))
         with patch.object(model, "claude"), patch.object(akis, "duzelt", side_effect=RuntimeError("dur")) as dz, \
                 patch("sys.stdin", io.StringIO(KAYNAK)), self.assertRaises(RuntimeError):
             main(["duzelt", "-", "--tur", TUR])
         self.assertEqual({k: dz.call_args.kwargs[k] for k in akis.URUN_AKISI}, akis.URUN_AKISI)
         self.assertEqual(dz.call_args.kwargs["anlam"], akis.ANLAM_VARSAYILAN)
 
+    def test_istem_v11_yalin_turde_yalin_istem(self):
+        for tur in sorted(akis.YALIN_TURLERI):
+            with self.subTest(tur=tur), patch.object(akis, "ornekler") as orn, \
+                    patch.object(model, "claude") as fabrika:
+                cikti = self.calis("istem", "-", "--tur", tur, "--v11")
+                self.assertEqual(cikti, akis.yalin_istem(KAYNAK, tur))
+                orn.assert_not_called()
+                fabrika.assert_not_called()
+
+    def test_duzelt_yalin_turde_havuz_uyarisi_yok(self):
+        yanit = json.dumps(dict(type="result", subtype="success", is_error=False, stop_reason="end_turn",
+                                result="Düzeltilmiş gönderi."))
+        with patch.object(model.subprocess, "run", return_value=SimpleNamespace(returncode=0, stdout=yanit, stderr="")), \
+                patch.object(akis, "gundelik_havuz", return_value=None), redirect_stderr(io.StringIO()) as hata:
+            self.calis("duzelt", "-", "--tur", "sosyal")
+        self.assertNotIn("havuz", hata.getvalue())
+
+    def test_duzelt_haber_tek_opus_cagrisi_yalin_istemle(self):
+        # yalın istemin ölçümdeki istemle aynılığı geliştirme deposunda ayrıca denetlenir
+        yanit = json.dumps(dict(type="result", subtype="success", is_error=False, stop_reason="end_turn",
+                                result="Düzeltilmiş haber."))
+        with patch.object(model.subprocess, "run", return_value=SimpleNamespace(returncode=0, stdout=yanit, stderr="")) as run:
+            sonuc = json.loads(self.calis("duzelt", "-", "--tur", "haber", "--json"))
+        self.assertEqual(run.call_count, 1)
+        komut, istem = run.call_args.args[0], run.call_args.kwargs["input"]
+        self.assertEqual(istem, akis.yalin_istem(KAYNAK, "haber"))
+        self.assertEqual(komut[komut.index("--model") + 1], model.OPUS)
+        self.assertEqual(komut[komut.index("--effort") + 1], "xhigh")
+        self.assertEqual((sonuc["metin"], sonuc["adimlar"], sonuc["modeller"]),
+                         ("Düzeltilmiş haber.", [dict(adim="yalin")], dict(yazar=model.OPUS)))
+
     def test_duzelt_model_hatasini_standart_hataya_yazar(self):
-        yazar = Mock(side_effect=model.ModelHatasi("çağrı başarısız"))
-        with patch.object(model, "claude", return_value=yazar), patch("sys.stdin", io.StringIO(KAYNAK)):
-            with redirect_stdout(io.StringIO()) as cikti, redirect_stderr(io.StringIO()) as hata:
-                self.assertEqual(main(["duzelt", "-", "--tur", TUR, "--json"]), 1)
-        self.assertEqual(cikti.getvalue(), "")
-        self.assertIn("çağrı başarısız", hata.getvalue())
+        for tur in (TUR, "rapor"):  # yalın yol ve uzun yol
+            yazar = Mock(side_effect=model.ModelHatasi("çağrı başarısız"))
+            with self.subTest(tur=tur), patch.object(model, "claude", return_value=yazar), \
+                    patch.object(akis, "ornekler", return_value=[]), patch("sys.stdin", io.StringIO(KAYNAK)):
+                with redirect_stdout(io.StringIO()) as cikti, redirect_stderr(io.StringIO()) as hata:
+                    self.assertEqual(main(["duzelt", "-", "--tur", tur, "--json"]), 1)
+                self.assertEqual(cikti.getvalue(), "")
+                self.assertIn("çağrı başarısız", hata.getvalue())
+
+    def test_istem_v11_yazar_notunu_ayirir(self):
+        not_ = "Not: Metin yaklaşık 120 kelimedir."
+        for tur in ("akademik", "eposta"):
+            with self.subTest(tur=tur), patch.object(akis, "ornekler", return_value=[]), \
+                    patch("sys.stdin", io.StringIO(f"{KAYNAK}\n\n{not_}")), redirect_stdout(io.StringIO()) as cikti, \
+                    redirect_stderr(io.StringIO()) as hata:
+                self.assertEqual(main(["istem", "-", "--tur", tur, "--v11"]), 0)
+                self.assertNotIn("120 kelime", cikti.getvalue())
+                self.assertIn(not_, hata.getvalue())
+        self.assertEqual(akis.yazar_notu_ayir(f"{KAYNAK}\n\n{not_}"), (KAYNAK, not_))
 
 
 class BosGirdiTest(unittest.TestCase):
@@ -464,6 +599,15 @@ class YazarNotuTest(unittest.TestCase):
         self.assertEqual(sonuc.adimlar[0], dict(adim="yazar_notu", ayrildi=not_))
         self.assertTrue(cagri)
         self.assertFalse(any("128 kelime" in istem for istem in cagri))
+
+    def test_yalin_turde_not_ayrilir_ve_modele_gitmez(self):
+        yazar = Mock(return_value="Düzeltilmiş.")
+        not_ = "Metin yaklaşık 128 kelime."
+        sonuc = akis.duzelt(f"{self.GOVDE}\n\n---\n{not_}", "haber", yazar, Mock(), Mock(),
+                            yalin_turler=frozenset({"haber"}))
+        self.assertEqual(sonuc.yazar_notu, not_)
+        self.assertEqual(sonuc.adimlar, [dict(adim="yazar_notu", ayrildi=not_), dict(adim="yalin")])
+        self.assertEqual(yazar.call_args_list, [call(akis.yalin_istem(self.GOVDE, "haber"))])
 
     def test_anlam_dongulerine_ve_yamaya_notsuz_kaynak_gider(self):
         temiz = json.dumps(dict(eksik=[], degisen=[], eklenen=[]))

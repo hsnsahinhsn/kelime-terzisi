@@ -216,7 +216,7 @@ class HavuzTest(unittest.TestCase):
             with patch.object(akis, "gundelik_havuz", return_value=None), patch.object(akis, "duzelt",
                     return_value=akis.Sonuc("Göl kıyısı.", [])), patch("sys.stdin", io.StringIO("Göl kıyısı.")):
                 with redirect_stdout(io.StringIO()), redirect_stderr(io.StringIO()) as hata:
-                    self.assertEqual(main([komut, "-", "--tur", "blog"] + ek), 0)
+                    self.assertEqual(main([komut, "-", "--tur", "ajan"] + ek), 0)  # blog v1.7'de yalın yolda
             satirlar = hata.getvalue().splitlines()
             self.assertEqual(len(satirlar), int(uyari))
             if uyari:

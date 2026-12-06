@@ -42,11 +42,13 @@ Claude komut satırı aracı kuruluysa şu komutu çalıştır. Düzeltme birka�
 bash <beceri klasörü>/terzi.sh duzelt METIN.md --tur TUR > DUZELTILMIS.md
 ```
 
+Haber, akademik, blog, hukuk, teknik ve sosyal türlerinde komut metni tek bir yalın düzeltme isteğiyle yeniden yazar. Ölçümde tam akış bu türlerde yalın düzeltmeden tutarlı biçimde daha doğal çıkmadı. Ortalama doğallık farkı haberde 30 geliştirme görevinde yaklaşık -9 puandı; sınav 7'de akademikte -14,00, hukukta -0,85, teknikte -0,55, sosyalde -0,20 puandı. Blogda sonuçlar karışıktı: sınav 7'de +2,70, sınav 8'de -3,60 puan.
+
 Taslak, isteyene yazılmış bir notla bitiyorsa (kelime sayısı ya da "tarih eklemedim" gibi) komut bu notu düzeltmeden önce ayırır. Not düzeltilmiş metne girmez, değişmeden standart hataya yazılır.
 
-E-posta, ajan, sosyal ve blog türlerinde düzeltici insan örneklerine bakar. Komut "örnekleri indirin" uyarısı verirse bir kez `bash <beceri klasörü>/terzi.sh havuz` çalıştır (Vikipedi arşivlerinden, yaklaşık 2 dakika). `KT_GUNDELIK_HAVUZ` ayarlıysa o klasör kullanılır; klasör yoksa uyarı sürer.
+E-posta ve ajan türlerinde düzeltici indirilen insan örneklerine bakar. Komut "örnekleri indirin" uyarısı verirse bir kez `bash <beceri klasörü>/terzi.sh havuz` çalıştır (Vikipedi arşivlerinden, yaklaşık 2 dakika). `KT_GUNDELIK_HAVUZ` ayarlıysa o klasör kullanılır; klasör yoksa uyarı sürer.
 
-Claude aracı yoksa v1.1 düzeltme istemini al ve metnin tamamını bu istemle yeniden yaz.
+Claude aracı yoksa v1.1 düzeltme istemini al ve metnin tamamını bu istemle yeniden yaz. Haber, akademik, blog, hukuk, teknik ve sosyal türlerinde komut yalın düzeltme istemini verir.
 
 ```sh
 bash <beceri klasörü>/terzi.sh istem METIN.md --tur TUR --v11

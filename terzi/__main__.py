@@ -32,10 +32,11 @@ def main(argv=None):
     d.add_argument("--yalniz", default="", help="düzeyler, virgülle: guclu,orta")
     d.add_argument("--kapat", default="", help="kapatılacak kural kimlikleri, virgülle")
     d.add_argument("--yol", default="karma", choices=["dar", "zeyrek", "karma"])
-    dz = alt.add_parser("duzelt", help="Claude ile metni düzelt ve bilgiyi denetle")
+    dz = alt.add_parser("duzelt", help="Claude ile metni düzelt (uzun yolda bilgi de denetlenir; haber, akademik, blog, hukuk, teknik ve sosyalde tek yalın istem)")
     dz.add_argument("metin", help="dosya yolu ya da - (standart girdi)")
     dz.add_argument("--tur", required=True, choices=sorted(TURLER))
-    dz.add_argument("--anlam", default=akis.ANLAM_VARSAYILAN, choices=akis.ANLAM_KIPLERI)
+    dz.add_argument("--anlam", default=akis.ANLAM_VARSAYILAN, choices=akis.ANLAM_KIPLERI,
+                    help="uzun yolun anlam denetimi; yalın yol türlerinde çalışmaz")
     dz.add_argument("--json", action="store_true")
     yz = alt.add_parser("yazim", help="yazmadan önce oku: türün insan yazısı örnekleri ve uydurma yasağı")
     yz.add_argument("--tur", required=True, choices=sorted(TURLER))
@@ -50,7 +51,8 @@ def main(argv=None):
     i = alt.add_parser("istem", help="metin için ölçülen düzeltme istemini yazdır (bulgular, kart, tür notu)")
     i.add_argument("metin", help="dosya yolu ya da - (standart girdi)")
     i.add_argument("--tur", default="genel", choices=sorted(TURLER))
-    i.add_argument("--v11", action="store_true", help="v1.1 akışının insan örnekli ilk istemini yazdır")
+    i.add_argument("--v11", action="store_true",
+                   help="v1.1 akışının insan örnekli ilk istemini yazdır (yalın yol türlerinde, yani haber, akademik, blog, hukuk, teknik ve sosyalde, yalın istemi; sondaki yazar notu ayrılır)")
     k = alt.add_parser("kurallar", help="kuralları listele")
     k.add_argument("--json", action="store_true")
     a = p.parse_args(argv)
@@ -93,21 +95,30 @@ def main(argv=None):
     if a.komut == "istem":
         from .duzeltici import istem
         metin = _oku(a.metin)
-        if a.v11:
+        if a.v11:  # duzelt gibi: sondaki yazar notu isteme girmez
+            metin, yazar_notu = akis.yazar_notu_ayir(metin)
+            if yazar_notu:
+                print("terzi: taslağın sonundaki yazar notu istemden ayrıldı, düzeltilmez:\n" + yazar_notu, file=sys.stderr)
+        if a.v11 and a.tur in akis.URUN_AKISI.get("yalin_turler", ()):  # ürün bu türde yalın istemle düzeltir
+            sys.stdout.write(akis.yalin_istem(metin, a.tur))
+        elif a.v11:
             _havuz_uyar(a.tur)
             sys.stdout.write(akis.ilk_istem(metin, a.tur, akis.duzeltme_ornekleri(metin, a.tur)))
         else:
             print(istem(metin, a.tur, denetle(metin, a.tur)))
         return 0
     if a.komut == "duzelt":
-        _havuz_uyar(a.tur)
+        if a.tur not in akis.URUN_AKISI.get("yalin_turler", ()):  # yalın türde örnek kullanılmaz
+            _havuz_uyar(a.tur)
         try:
             yazar, sonnet = model.claude(model.OPUS), model.claude(model.SONNET)
             sonuc = akis.duzelt(_oku(a.metin), a.tur, yazar, sonnet, sonnet, anlam=a.anlam, **akis.URUN_AKISI)
         except (OSError, TimeoutExpired, akis.AkisHatasi, model.ModelHatasi) as e:
             print(f"terzi: {e}", file=sys.stderr)
             return 1
-        kayit = dict(asdict(sonuc), modeller=dict(yazar=model.OPUS, okur=model.SONNET, denetci=model.SONNET), effort=model.EFOR)
+        yalin = any(adim["adim"] == "yalin" for adim in sonuc.adimlar)  # yalın yolda yalnız yazar çalışır
+        modeller = dict(yazar=model.OPUS) if yalin else dict(yazar=model.OPUS, okur=model.SONNET, denetci=model.SONNET)
+        kayit = dict(asdict(sonuc), modeller=modeller, effort=model.EFOR)
         print(json.dumps(kayit, ensure_ascii=False, indent=1) if a.json else sonuc.metin)
         if sonuc.yazar_notu and not a.json:
             print("terzi: taslağın sonundaki yazar notu metinden ayrıldı, düzeltilmedi:\n" + sonuc.yazar_notu,

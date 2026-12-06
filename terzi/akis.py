@@ -16,7 +16,16 @@ ANLAM_KIPLERI = ("olgu", "siki", "siki-hedef", "envanter", "tur", "yok")
 # Komut satırının akışı: okur adımında kilit yok, kaynaksız bir son okur turu, üç turluk Claude anlam döngüsü.
 # Görülmemiş 75 görevde yalından %28,2 daha doğal [+4,83, +11,41 puan]; iki kör GPT anlam denetiminde ağır bulgu
 # 11, yalın 39.
-URUN_AKISI = dict(okur_kilit=False, son_okur=1, yama_turu=3)
+# v1.5 (docs/v1.5-yapi-sonucu.md): blog ve ansiklopedikte okur yeniden yazımı yapı cümlesini alır (YAPI).
+# v1.5 (docs/v1.5-hagel-sonucu.md): haber yalın yoldan geçer (yalin_istem).
+# v1.6 (docs/v1.5-sinav7-plani.md bölüm 10): akademik, hukuk, teknik ve sosyal de yalın yoldan geçer; sınav 7'de tam
+# akış bu türlerde yalından ileri değildi (akademik -14,00).
+# v1.7 (docs/v1.6-sinav8-plani.md bölüm 12): blog da yalın yoldan geçer; tam akışın blog sonuçları karışıktı ve kazanç
+# vermedi (sınav 4 -2,14, sınav 7 +2,70, sınav 8 -3,60).
+# Sınav 9 (v1.7, 120 görev, docs/v1.7-sinav9-plani.md bölüm 12): yalından +5,00 [+3,02, +7,15]; uzun yol türlerinin 60
+# yeni görevinde +10,18 [+6,69, +13,92]; iki kör anlam denetiminde ağır bulgu 21, yalın 31.
+YALIN_TURLERI = frozenset({"haber", "akademik", "blog", "hukuk", "teknik", "sosyal"})
+URUN_AKISI = dict(okur_kilit=False, son_okur=1, yama_turu=3, okur_yapi=True, yalin_turler=YALIN_TURLERI)
 # Her kip sırayla çalışan denetim ve onarım döngüleridir (bilgi.ISTEMLER anahtarları). hedef: sıkı denetimin
 # kaçırdığı istek ve koşul, kapsam, eklenen ayrıntı farkları (bilgi.hedef_istem).
 # envanter, tur: kaynağın bilgi envanteri ve madde madde eşleme (bilgi.envanter_istem, 21.11.2026 taraması); tur
@@ -160,16 +169,94 @@ OKUR_KAYNAK = ("\n\nBu metin aşağıdaki kaynaktan üslup için yeniden yazıld
                "ve sav aynı kalsın). Kaynağın söyleyişini kopyalama.\n\nKaynak:\n")
 
 
-def yeniden_istem(metin, tur, yapay, gerekce, kilit=True, kaynak=None):
+# Koruma listesi (v1.5 denemesi, 23.11.2026): okurun yeniden yazımı kaynağın anlam birimlerini kendi sözleriyle
+# yazılmış kısa bir liste olarak görür, kaynak metnin kendisini görmez (kaynak, OKUR_KAYNAK, kilit gibi çalışıp
+# doğallığı düşürmüştü; genel kilit cümlesi KILIT de yaklaşık 4,8 puana mal olmuştu). Liste kaynaktan bir kez çıkarılır.
+KORUMA = ("\n\nMetnin anlamını taşıyan yerlerin denetim listesi aşağıda. Söyleyişi istediğin gibi değiştirebilirsin; "
+          "ama her maddenin anlamı yeniden yazdığın metinde kalsın (isteğin gücü, koşul, kapsam, sayı, ad ve belirsizlik "
+          "aynı). Aynı anlamı veren başka bir söyleyiş yeter; maddeleri metne cümle olarak ekleme. Listede olmayan "
+          "bilgiler de korunur. Listenin dışında kalan söyleyişi (cümle kuruluşu, bağlaçlar, ritim, kelime seçimi) "
+          "serbestçe değiştirebilirsin:\n")
+
+
+def koruma_istem(metin, tur):
+    """Kaynaktan anlam birimlerinin listesini isteyen istem (yazar modeli, yanıt JSON). Madde sayısı sınırsız: sınır
+    konsa geç gelen bir istisna sessizce düşerdi (Codex incelemesi 23.11.2026)."""
+    return (f"Aşağıda bir Türkçe metin ({tur}) var. Bir yazar bu metni üslup için yeniden yazacak ve anlamını koruması "
+            "gerekiyor. Metnin anlamını taşıyan birimleri kendi sözlerinle kısa maddeler hâlinde çıkar: her istek, talimat, "
+            "söz ve kural (kim, neyi, ne zaman, hangi koşulda yapacak; rica mı, zorunluluk mu, izin mi); her koşul ve "
+            "istisna; her kapsam ve nicelik sözü (tamamı, yalnız, en az, yaklaşık); her sayı, tarih, ad ve yer; her sav ve "
+            "sonuç; her belirsizlik sözü (belki, sanırım, henüz). Bir koşul ya da belirsizlik bir isteğe bağlıysa ikisini "
+            "aynı maddede ver. Üslubu ve süsü alma; bir sözün rica mı, emir mi olduğunu gösteren nezaket sözünü koru. "
+            "Her madde kısa olsun (en çok 15 kelime; koşullu bir istek daha uzun olabilir); metindeki cümleyi kopyalama, "
+            "anlamı yaz.\n"
+            'Yanıt olarak yalnız şu JSON\'u ver, başka hiçbir şey yazma: {"koru": ["...", "..."]}\n\n'
+            f"Metin:\n{metin.strip()}")
+
+
+def _koruma_kaydi(ham):
+    nesne = re.search(r"\{.*\}", ham, re.S)
+    if not nesne:
+        raise ValueError("JSON yok")
+    koru = json.loads(nesne.group(0)).get("koru")
+    if not isinstance(koru, list):
+        raise ValueError("koruma listesi liste değil")
+    maddeler = list(dict.fromkeys(" ".join(x.split()) for x in koru if isinstance(x, str) and x.strip()))
+    if not maddeler:
+        raise ValueError("koruma listesi boş")
+    return maddeler
+
+
+def _koruma(istem, model):
+    for deneme in range(2):
+        ham = model(istem)
+        try:
+            return _koruma_kaydi(ham)
+        except ValueError as e:
+            if deneme == 1:
+                raise AkisHatasi(f"koruma listesi iki kez başarısız: {e}") from e
+
+
+# Yapı cümlesi (v1.5 denemesi, 24.11.2026): hukuk, ansiklopedik, haber ve blogda ürün yalından neredeyse hiç iyi
+# değil (dört sınavda); bu türlerde hakem çoğunlukla yapıdan ve ritimden yakınıyor. Sınav 3'te döngüsüz ürün bu
+# yakınmayı güçlü türlerde 28 metinde 20'den 8'e indirdi, zayıf türlerde 22 metinde yalnız 19'dan 16'ya (Codex 6.2 sol
+# tanısı). Okur yeniden yazımı "geri kalanına dokunma" dediği için yalnız alıntılar değişiyordu.
+# Ölçüm (docs/v1.5-yapi-sonucu.md, 44 geliştirme taslağı, aynı hakem koşusu): kontrolden +5,61 [+2,27, +9,27]; blog +12,4,
+# ansiklopedik +6,4, haber +0,6, hukuk +0,4; kör ağır anlam 27 / 27, hukukta 16 / 12. Bu yüzden yalnız blog ve ansiklopedik.
+YAPI = ("Okurun gerekçesi metnin yapısını ya da ritmini gösteriyorsa (paragrafların hep aynı düzenle ilerlemesi, benzer "
+        "cümle kalıpları, tekdüze ritim, düzenli ya da simetrik bir son), yalnız bu yerleri değil, ilgili paragrafları "
+        "bir bütün olarak yeniden kur: cümleleri birleştir ya da böl, uzunluklarını ve sırasını değiştir, gerekirse "
+        "paragrafları birleştir ya da böl. Başlıklar ve madde numaraları kalsın. ")
+YAPI_TURLERI = frozenset({"ansiklopedik", "blog"})
+
+
+# Yalın yol (v1.5): haberde ürün yalın istemin gerisinde kaldı. Haber geliştirme görevlerinde ürün eksi yalın -9,07
+# [-16,28, -0,65] (iki hakem koşusu -9,20 / -8,93), kayıp tek bir aşamada değil (ilk yazım -2,40, okur -1,93, yama
+# döngüsü -4,73); sınav 6'da haber -5,70. Kör anlam denetiminde ağır bulgu ürün 2, yalın 14: yeni ölçüt ağır anlamın
+# yalından fazla olmamasıdır. Bu türlerde düzeltme ölçümdeki yalın istemin aynısıdır (olcum.duzelt.istem, Opus, tek çağrı).
+def yalin_istem(metin, tur):
+    """Ölçümdeki yalın "izleri gider" istemi (olcum.duzelt.istem, beceri yok); birim testi ikisinin aynı kaldığını denetler."""
+    return (f"Aşağıdaki metin bir yapay zeka tarafından yazıldı. Tür: {tur}.\n"
+            "Metindeki yapay zeka izlerini gider, metni doğal bir Türkçeyle düzelt. "
+            "Bilgileri, sayıları, adları ve anlamı koru; yeni bilgi ekleme.\n"
+            "Kullanıcıya soru soramazsın; gereken kararları kendin ver.\n"
+            "Yanıt olarak yalnız düzeltilmiş metnin tamamını ver; önüne ya da sonuna açıklama, rapor ya da not ekleme.\n"
+            f"\nMetin:\n{metin}")
+
+
+def yeniden_istem(metin, tur, yapay, gerekce, kilit=True, kaynak=None, koruma=None, yapi=False):
     """Ölçümdeki olcum.fikir_tara.okur_istem(kilit=True) ile aynı onarım istemi; kilit=False v1.1 sınavındaki istem.
-    kaynak: verilirse istemin sonuna anlam için kaynak metin eklenir (OKUR_KAYNAK)."""
+    kaynak: verilirse istemin sonuna anlam için kaynak metin eklenir (OKUR_KAYNAK).
+    koruma: verilirse kaynağın anlam birimleri listesi istemin ortasına girer (KORUMA).
+    yapi: "geri kalanına dokunma" cümlesinin yerine YAPI girer (v1.5 denemesi)."""
     yerler = "\n".join(f"- «{y}»" for y in yapay)
     return (f"Bir Türkçe metin ({tur}) var. Bir okur, metinde şu yerleri yapay zekâ yazısı gibi buldu:\n{yerler}\n"
             f"Okurun gerekçesi: {gerekce}\n\n"
             "Bu yerleri ve metinde aynı kalıpla yazılmış benzer yerleri, ana dili Türkçe olan bir insanın yazacağı "
             "gibi yeniden yaz. Bilgileri, sayıları ve adları koru; yeni bilgi ekleme. " + (KILIT if kilit else "")
-            + "Metnin geri kalanına gerekmedikçe dokunma. Kullanıcıya soru soramazsın.\n"
-            "Yanıt olarak yalnız metnin tamamını ver; açıklama ekleme.\n\nMetin:\n" + metin.strip()
+            + (YAPI if yapi else "Metnin geri kalanına gerekmedikçe dokunma. ") + "Kullanıcıya soru soramazsın."
+            + ("" if not koruma else KORUMA + "\n".join(f"- {m}" for m in koruma) + "\n")
+            + "\nYanıt olarak yalnız metnin tamamını ver; açıklama ekleme.\n\nMetin:\n" + metin.strip()
             + ("" if kaynak is None else OKUR_KAYNAK + kaynak.strip()))
 
 
@@ -218,7 +305,7 @@ def _yaz(yazar, istem):
 
 def duzelt(metin, tur, yazar, okur, denetci, anlam_model=None, anlam=ANLAM_VARSAYILAN, kilit=True, okur_kilit=None,
            okur_turu=1, okur_kaynak=False, okur_alinti=3, son_okur=0, son_okur_kaynak=False, yama_turu=0,
-           tekrar=False):
+           tekrar=False, okur_koruma=False, okur_yapi=False, yalin_turler=frozenset()):
     """İnsan örnekleriyle düzelt, okurun işaretlediği yerleri yaz ve bilgiyi denetle.
 
     kilit=False: ilk yazımdaki ve okur adımındaki anlam kilidi cümleleri yok (tanı, 21.11.2026: v1.1 yöntemi aynı
@@ -233,8 +320,14 @@ def duzelt(metin, tur, yazar, okur, denetci, anlam_model=None, anlam=ANLAM_VARSA
     son_okur: anlam döngülerinden sonra kaç okur turu daha çalışır (geliştirme 21.11.2026, terzi-v13i-o2: ikinci tur
     doğallığı yalından %45 üstüne çıkardı, ağır anlam hatası da arttı); son_okur_kaynak: bu turlar kaynağı görür.
     yama_turu: en sonda Claude anlam döngüsü (dongu.calistir, Opus denetim ve en küçük yama) kaç tur çalışır.
-    tekrar: ilk yazım aynı bilgiyi ikinci kez veren cümleleri tek yere indirir (duzeltici.TEKRAR, v1.4 denemesi)."""
+    tekrar: ilk yazım aynı bilgiyi ikinci kez veren cümleleri tek yere indirir (duzeltici.TEKRAR, v1.4 denemesi).
+    okur_koruma: okur adımlarının yeniden yazımı kaynağın anlam birimleri listesini görür (koruma_istem, yazar modeli
+    kaynaktan bir kez çıkarır; v1.5 denemesi).
+    okur_yapi: YAPI_TURLERI türlerinde okur adımlarının yeniden yazımı YAPI cümlesini alır (v1.5 denemesi).
+    yalin_turler: bu türlerde yazar notu ayrıldıktan sonra tek bir yalın istem çağrısı (yalin_istem) yapılır; örnek,
+    okur, bilgi ve anlam adımları çalışmaz (v1.5, haber)."""
     okur_kilit = kilit if okur_kilit is None else okur_kilit
+    yapi = okur_yapi and tur in YAPI_TURLERI
     if okur_turu < 1:
         raise ValueError("okur_turu en az 1 olmalı")
     if type(okur_alinti) is not int or okur_alinti < 1:
@@ -247,9 +340,12 @@ def duzelt(metin, tur, yazar, okur, denetci, anlam_model=None, anlam=ANLAM_VARSA
     if not metin.strip():
         raise AkisHatasi("boş metin: düzeltilecek bir şey yok")
     metin, yazar_notu = yazar_notu_ayir(metin)
+    not_adimi = [dict(adim="yazar_notu", ayrildi=yazar_notu)] if yazar_notu else []
+    if tur in yalin_turler:
+        return Sonuc(_yaz(yazar, yalin_istem(metin, tur)), not_adimi + [dict(adim="yalin")], yazar_notu)
     orn = duzeltme_ornekleri(metin, tur)
     sonuc = _yaz(yazar, ilk_istem(metin, tur, orn, kilit, tekrar))
-    adimlar = ([dict(adim="yazar_notu", ayrildi=yazar_notu)] if yazar_notu else []) + [
+    adimlar = not_adimi + [
         dict(adim="ilk_yazim", ornek_sayisi=len(orn), **({} if kilit else dict(kilit=False)),
              **(dict(tekrar=True) if tekrar else {}))]
 
@@ -266,14 +362,19 @@ def duzelt(metin, tur, yazar, okur, denetci, anlam_model=None, anlam=ANLAM_VARSA
         yapay = kayit["yapay"]
         if yapay:
             sonuc = _yaz(yazar, yeniden_istem(sonuc, tur, yapay, kayit["gerekce"], okur_kilit,
-                                              kaynak=metin if kaynakli else None))
+                                              kaynak=metin if kaynakli else None, koruma=koruma, yapi=yapi))
         adimlar.append(dict(adim="okur", yeniden_yazim=bool(yapay), **({} if okur_kilit else dict(kilit=False)),
                             **(dict(kaynak=True) if kaynakli else {}), **(dict(son=True) if son else {}),
-                            **kayit))
+                            **(dict(yapi=True) if yapi and yapay else {}),
+                            **(dict(koruma=len(koruma)) if koruma else {}), **kayit))
         # son turlar geliştirmedeki gibi (olcum/okur2_tara.py): metin değişmediyse bilgi denetimi yok
         return bilgi_turu(sonuc) if yapay or not son else sonuc
 
     sonuc = bilgi_turu(sonuc)
+    koruma = None
+    if okur_koruma:
+        koruma = _koruma(koruma_istem(metin, tur), yazar)
+        adimlar.append(dict(adim="koruma", maddeler=koruma))
     for _ in range(okur_turu):
         sonuc = okur_adimi(sonuc, okur_kaynak)
 

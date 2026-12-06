@@ -10,7 +10,7 @@ Araç iki işi yapar:
 ## Neler var
 
 1. Denetçi: 98 kural, 13 tür. Bulgular üç sınıftadır: yapay zekâ izi, yazım (TDK) ve üslup.
-2. Düzeltici: insan yazısı örneklerle ve anlamı kilitli ilk yazım, bilgi denetimi, bir okurun yapay bulduğu yerlerin yeniden yazımı, anlam onarımı, ikinci bir okur turu, en sonda üç turluk anlam döngüsü. Döngüde Opus anlam değişikliklerini arar ve yalnız ağır olanları en küçük değişiklikle onarır. Claude Sonnet ve Opus kullanır. Taslağın sonunda isteyene yazılmış bir not varsa ("Metin yaklaşık 128 kelime", "tarih eklemedim"), not düzeltmeden önce ayrılır ve ayrıca verilir.
+2. Düzeltici: türe göre iki yoldan biriyle çalışır. Haber, akademik, blog, hukuk, teknik ve sosyal medya türlerinde metni tek bir yalın düzeltme isteğiyle yeniden yazar (Claude Opus). Ölçümde uzun akış bu türlerde yalın istemden tutarlı biçimde daha doğal çıkmadı. Öbür türlerde uzun akış çalışır: anlamı kilitli ilk yazım (rapor ve kurumsal dışında türün insan yazısı örnekleriyle), bilgi denetimi, bir okurun yapay bulduğu yerlerin yeniden yazımı, anlam onarımı, ikinci bir okur turu, en sonda üç turluk anlam döngüsü. Döngüde Opus anlam değişikliklerini arar ve yalnız ağır olanları en küçük değişiklikle onarır. Uzun akış Claude Sonnet ve Opus kullanır. Taslağın sonunda isteyene yazılmış bir not varsa ("Metin yaklaşık 128 kelime", "Not: Metne tarih eklemedim."), not düzeltmeden önce ayrılır ve ayrıca verilir.
 3. Anlam kilidi: düzeltilmiş metinde değişen sayıyı, adı, olumsuzluğu, yönü, alıntıyı ve ihtiyat sözünü bulur.
 4. Yazım istemi (`python3 -m terzi yazim`): türün en çok altı insan örneği ve bir uydurma yasağı. Claude Code becerisi (`skills/kelime-terzisi/`) ve `AGENTS.md` ajana bunu yazmadan önce çalıştırmasını söyler.
 5. Yazım kancası (`hooks/`): ajanın yazdığı Türkçe dosyayı denetler.
@@ -19,24 +19,26 @@ Araç iki işi yapar:
 
 Doğallık puanı, kör hakemin metni insan yazısı sayma olasılığıdır (0-100).
 
-Düzeltici, geliştirmede hiç görülmemiş görevlerle sınanır. Taslaklar üç yapay zekâ modeliyle yazılır (Claude Opus, Claude Sonnet ve GPT, her biri 25 taslak). Düzeltmeler kör bir GPT hakemiyle puanlanır. Anlam, kör GPT denetimleriyle kaynak taslağa karşı denetlenir.
+Düzeltici kilitli sınavlarla ölçülür: görevler ve geçme ölçütü sınavdan önce sabitlenir. Taslaklar üç yapay zekâ modeliyle yazılır (Claude Opus, Claude Sonnet ve GPT). Düzeltmeler kör bir GPT hakemiyle iki kez puanlanır. Anlam, iki kör GPT denetimiyle kaynak taslağa karşı denetlenir. Karşılaştırma yalın istemledir ("yapay zekâ izlerini gider").
 
-Son sınav (sürüm 1.4.1, 75 yeni görev):
+Son sınav (sürüm 1.7, 12 türde 120 görev, her türde 10 görev):
 
-- Doğallıkta yalın istem ("yapay zekâ izlerini gider") ortalama 7,0 puan (yüzde 22) geçildi. %95 aralık 4,1 ile 9,8 puandır. Düzeltici 75 görevin 53'ünde daha yüksek, 21'inde daha düşük puan aldı.
-- Hakem metinleri iki kez puanladı. Kazanç bir koşuda 6,7, öbür koşuda 7,3 puan çıktı.
-- Kazanç Claude taslaklarında yüzde 23, GPT taslaklarında yüzde 21'dir.
-- Kazanç türe göre değişir. Rapor, sosyal medya, ajan yanıtı, anlatı, akademik ve e-posta türlerinde 10 ile 17 puandır. Blog, hukuk, ansiklopedik ve haber türlerinde yaklaşık sıfırdır. Her türde 5 ile 10 görev vardır, bu yüzden tür sayıları tek başına güvenilir değildir.
-- Geçerli kör anlam denetiminde ağır anlam hatası düzelticide 17, yalın istemde 30 bulundu. İkinci denetimin yanıtı biçim hatası yüzünden sayılmadı.
-- Düzeltici metin başına ortalama 5 dakika çalıştı (Claude, xhigh eforla).
+Ölçütün üç koşulu vardı. Genel fark en az 5 puan, %95 aralığın alt ucu da 0'dan büyük olmalıydı. Hiçbir türün farkı -2 puanın altına düşmemeliydi. Ağır anlam hatası yalın istemdekinden fazla olmamalıydı. Üç koşul da tuttu.
 
-Önceki sınav (sürüm 1.3, başka 75 görev):
+- Genel fark 5,0 puandır (yüzde 11). %95 aralık 3,0 ile 7,2 puandır. Fark eşiğin hemen üstündedir, pay çok dardır.
+- Yalın yol türlerinde düzeltici yalın istemin aynısını kullanır. Bu türlerin 60 görevi önceki sınavlardan alındı. Bunların 58'inde metin yalın istemle aynıdır, fark 0'dır. Sonunda yazar notu olan iki sosyal medya taslağında metinler ayrıştı ve bu iki görevin farkı toplam -10 puan oldu. Sosyal medyanın ortalaması bu yüzden -1,0 puandır.
+- Uzun akış türlerinin 60 görevi bu sınav için yeni yazıldı. Bu görevlerde fark ortalama 10,2 puandır (yüzde 31, %95 aralık 6,7 ile 13,9). Düzeltici 60 görevin 48'inde daha yüksek, 10'unda daha düşük, 2'sinde eşit puan aldı.
+- Uzun akış türlerinde kazanç: ajan yanıtı 18,1, anlatı 13,1, rapor 9,5, e-posta 7,3, ansiklopedik 6,9, kurumsal 6,3 puan. Her türde 10 görev vardır, bu yüzden tür sayıları tek başına güvenilir değildir.
+- Hakem metinleri iki kez puanladı. Genel fark bir koşuda 6,0, öbür koşuda 4,0 puan çıktı.
+- İki kör anlam denetiminin toplamında ağır anlam hatası düzelticide 21, yalın istemde 31 bulundu. Metni yalın istemle aynı olan 58 görev bu denetime girmedi.
+- Uzun akış metin başına ortalama 5 dakika çalıştı (Claude, xhigh eforla). Yalın yol tek bir Claude çağrısıdır.
 
-- Doğallıkta kazanç 8,0 puandı (yüzde 28, %95 aralık 4,8 ile 11,4). Yalnız Claude taslaklarında kazanç yüzde 16, GPT taslaklarında 14,9 puandı.
-- İki kör denetimin toplamında ağır anlam hatası düzelticide 11, yalın istemde 39 bulundu.
-- Sürüm 1.4'ün akışı 1.3 ile aynıdır. Tek fark, yazar notunun düzeltmeden önce ayrılmasıdır. Bu sınavda not iki metinde korunmuştu ve bu metinler çok düşük puan almıştı. Sınavın notlu 9 taslağında yeniden ölçüldü: notu ayrılan bir metnin puanı 5'ten 38'e çıktı. Öbür metinlerdeki farklar düzelticinin her koşuda biraz farklı yazmasından gelir.
+Önceki sınavlar:
 
-İki sınavdan önce de iki ölçüt konmuştu: en az yüzde 30 doğallık ve yalından fazla olmayan ağır anlam hatası. Anlam ölçütü ikisinde de tuttu, doğallık ölçütü tutmadı.
+- Sürüm 1.4.1 (75 yeni görev, her türde uzun akış): doğallık farkı 7,0 puandı (yüzde 22, %95 aralık 4,1 ile 9,8). Geçerli tek anlam denetiminde ağır anlam hatası düzelticide 17, yalın istemde 30 bulundu. Blog, hukuk, ansiklopedik ve haber türlerinde kazanç yaklaşık sıfırdı.
+- Sürüm 1.3 (başka 75 görev): doğallık farkı 8,0 puandı (yüzde 28, %95 aralık 4,8 ile 11,4). Ağır anlam hatası 11'e 39 bulundu.
+- Bu iki sınavın doğallık ölçütü en az yüzde 30 idi ve ikisinde de tutmadı. Anlam ölçütü 1.3 sınavında tuttu. 1.4.1 sınavında anlam denetimlerinden biri geçersizdi, bu yüzden resmî anlam sonucu çıkmadı.
+- Bugünkü ölçütle yapılan iki sınavda genel fark 5,6 ve 7,4 puandı. İkisinde de bir tür -2 puanın altına düştü: önce akademik (-14,0), sonra blog (-3,6). Bu türler sonra yalın yola alındı.
 
 Yazım istemi 50 taslakta, aynı görevin yalın istemle yazılmış taslağıyla karşılaştırıldı. İki kör yapay zekâ hakemi puanladı.
 
@@ -72,7 +74,7 @@ Türler: genel, ajan, rapor, blog, kurumsal, teknik, haber, ansiklopedik, akadem
 
 ## Gündelik örnekleri indir
 
-Düzeltici ve `yazim` komutu e-posta, ajan yanıtı, sosyal medya ve blog türlerinde insan yazısı örneklere bakar. Bu örnekler gerçek kişilerin Vikipedi tartışma mesajlarıdır, bu yüzden depoda yoktur. Örneksiz çalışınca bu türlerde düzelticinin ilk yazımı iki hakem ortalamasında 2,3 puan düşük çıktı.
+`yazim` komutu e-posta, ajan yanıtı, sosyal medya ve blog türlerinde, düzeltici e-posta ve ajan yanıtı türlerinde insan yazısı örneklere bakar. Bu örnekler gerçek kişilerin Vikipedi tartışma mesajlarıdır, bu yüzden depoda yoktur. Eski bir ölçümde (87 taslak; e-posta, ajan yanıtı, sosyal medya ve blog) örneksiz çalışan düzelticinin ilk yazımı iki hakem ortalamasında 2,3 puan düşük çıktı.
 
 `python3 -m terzi havuz` komutu bu örnekleri Türkçe Vikipedi'nin tartışma arşivlerinden (2005-2021) çıkarır. Bir kez çalıştırmak yeter, yaklaşık 2 dakika sürer. Sayfalar 19.11.2026 tarihli sürümlerine sabitlenir.
 
