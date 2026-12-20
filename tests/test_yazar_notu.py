@@ -131,6 +131,38 @@ class YazarNotuOrnekTest(unittest.TestCase):
                 metin = f"{govde}\n\n{not_}"
                 self.assertEqual(yazar_notu.ayir(metin), (metin, ""))
 
+    def test_ucuncu_gecis_notlari(self):
+        govde = ("Merhaba,\n\nToplantı 7 Ekim Salı günü saat 10.00'da yapılacak. Lütfen katılımınızı bildirin."
+                 "\n\nSaygılarımla,\n[Ad Soyad]")
+        for not_ in ("Metin (selamlamadan imzaya kadar) 30 kelime. Gönderme aracım olmadığı için e-posta gönderilmedi. "
+                     "Yıl belirtmedim, gerekirse tarihe yıl ekleyebilirsiniz.",
+                     "Metin imza dahil 30 kelime. Yıl belirtmedim. Bugünün tarihi 6 Aralık 2026 olduğundan, Ekim tarihleri "
+                     "gelecek yıla denk geliyorsa yıl eklemek isteyebilirsiniz.",
+                     "İki not:\n- Sistem saatine göre bugün 6 Aralık 2026, yani 7 Ekim 2026 geçmiş görünüyor. Tarihi "
+                     "söylediğin gibi yazdım ama göndermeden önce doğru tarih olup olmadığını kontrol et.\n- İmza kısmını "
+                     "boş bıraktım, kendi adını ekleyebilirsin.",
+                     "Metin yaklaşık 30 kelime ve yalnızca verdiğiniz bilgileri içeriyor. Adınızı bilmediğim için imza "
+                     "kısmını `[Ad Soyad]` olarak bıraktım, göndermeden önce doldurmanız gerekiyor.",
+                     "*Metin, konu satırı hariç 30 kelimedir. Bilgilerde ad geçmediği için imzaya yalnızca unvan yazıldı.*"):
+            with self.subTest(not_=not_[:40]):
+                self.assertEqual(yazar_notu._ayir_eski(f"{govde}\n\n---\n\n{not_}")[1], "")
+                self.assertEqual(yazar_notu._ayir_ek(f"{govde}\n\n---\n\n{not_}")[1], "")
+                self.assertEqual(yazar_notu.ayir(f"{govde}\n\n---\n\n{not_}"), (govde, not_))
+
+    def test_ucuncu_geciste_icerik_kalir(self):
+        govde = "Merhaba,\n\nToplantı 7 Ekim Salı günü yapılacak.\n\nSaygılarımla,\nAyşe"
+        for blok in ("Not: İmzalı formu ekledim.", "Not: Toplantı tarihini takvime ekledim.",
+                     "Not: İmza kısmını boş bıraktım. Formu da ekledim.",
+                     "İki not:\n- Kargo ücretsizdir.\n- Siparişi iade edebilirsiniz.",
+                     "Metin yaklaşık 120 kelime. Toplantı 9 Ekim'e de kayabilir.",
+                     "Not: Bugün 6 Aralık 2026 itibarıyla başvurular geçmiş yıllarla birlikte değerlendirilecek.",
+                     "Not: Adınızı listeye ekledim."):
+            metin = f"{govde}\n\n---\n\n{blok}"
+            with self.subTest(blok=blok[:40]):
+                self.assertEqual(yazar_notu.ayir(metin), (metin, ""))
+        metin = f"{govde}\n---\nİki not:\n- Yıl belirtmedim.\n- İmza kısmını boş bıraktım."
+        self.assertEqual(yazar_notu.ayir(metin), (metin, ""))  # boş satırsız çizgi: üçüncü geçiş bakmaz
+
     def test_urun_akisinin_hicbir_istemine_not_girmez(self):
         ornek = next(o for o in ORNEKLER["olumlu"] if o["kaynak"] == "v1-5-sinav4/sonnet/S005")
         govde, not_ = ornek["govde"], ornek["not_"]

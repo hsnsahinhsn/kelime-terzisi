@@ -305,7 +305,7 @@ def _yaz(yazar, istem):
 
 def duzelt(metin, tur, yazar, okur, denetci, anlam_model=None, anlam=ANLAM_VARSAYILAN, kilit=True, okur_kilit=None,
            okur_turu=1, okur_kaynak=False, okur_alinti=3, son_okur=0, son_okur_kaynak=False, yama_turu=0,
-           tekrar=False, okur_koruma=False, okur_yapi=False, yalin_turler=frozenset()):
+           tekrar=False, okur_koruma=False, okur_yapi=False, yalin_turler=frozenset(), *, yapi_turler=YAPI_TURLERI):
     """İnsan örnekleriyle düzelt, okurun işaretlediği yerleri yaz ve bilgiyi denetle.
 
     kilit=False: ilk yazımdaki ve okur adımındaki anlam kilidi cümleleri yok (tanı, 21.11.2026: v1.1 yöntemi aynı
@@ -323,11 +323,11 @@ def duzelt(metin, tur, yazar, okur, denetci, anlam_model=None, anlam=ANLAM_VARSA
     tekrar: ilk yazım aynı bilgiyi ikinci kez veren cümleleri tek yere indirir (duzeltici.TEKRAR, v1.4 denemesi).
     okur_koruma: okur adımlarının yeniden yazımı kaynağın anlam birimleri listesini görür (koruma_istem, yazar modeli
     kaynaktan bir kez çıkarır; v1.5 denemesi).
-    okur_yapi: YAPI_TURLERI türlerinde okur adımlarının yeniden yazımı YAPI cümlesini alır (v1.5 denemesi).
+    okur_yapi: yapi_turler içindeki türlerde okur adımlarının yeniden yazımı YAPI cümlesini alır (v1.5 denemesi).
     yalin_turler: bu türlerde yazar notu ayrıldıktan sonra tek bir yalın istem çağrısı (yalin_istem) yapılır; örnek,
     okur, bilgi ve anlam adımları çalışmaz (v1.5, haber)."""
     okur_kilit = kilit if okur_kilit is None else okur_kilit
-    yapi = okur_yapi and tur in YAPI_TURLERI
+    yapi = okur_yapi and tur in yapi_turler
     if okur_turu < 1:
         raise ValueError("okur_turu en az 1 olmalı")
     if type(okur_alinti) is not int or okur_alinti < 1:

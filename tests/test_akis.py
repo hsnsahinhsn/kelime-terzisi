@@ -182,6 +182,19 @@ class AkisTest(unittest.TestCase):
         self.assertEqual(akis.yeniden_istem("m", TUR, ["a"], "g"), akis.yeniden_istem("m", TUR, ["a"], "g", yapi=False))
         self.assertIn("Metnin geri kalanına gerekmedikçe dokunma. Kullanıcıya", akis.yeniden_istem("m", TUR, ["a"], "g"))
 
+    def test_kurumsal_yapi_turleri_genisleyince_yapi_alir(self):
+        self.okur.return_value = okur_yaniti(["Toplantı"])
+        genis = akis.YAPI_TURLERI | {"kurumsal"}
+        for secenek, yapili in (({}, False), (dict(yapi_turler=genis), True)):
+            with self.subTest(secenek=secenek):
+                self.yazar.reset_mock()
+                sonuc = akis.duzelt(KAYNAK, "kurumsal", self.yazar, self.okur, self.denetci,
+                                    anlam="yok", okur_yapi=True, **secenek)
+                self.assertEqual(self.yazar.call_count, 2)
+                self.assertNotIn(akis.YAPI, self.yazar.call_args_list[0].args[0])
+                self.assertEqual(akis.YAPI in self.yazar.call_args.args[0], yapili)
+                self.assertEqual(sonuc.adimlar[2].get("yapi", False), yapili)
+
     def test_okur_koruma_kapaliyken_liste_yok(self):
         self.okur.return_value = okur_yaniti(["Toplantı"])
         sonuc = self.duzelt(anlam="yok", okur_kilit=False)

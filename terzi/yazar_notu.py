@@ -240,10 +240,12 @@ def _takvim_gunu(m, govde_tarih, yeni_tarihler):
     return len(yeni_tarihler) == 1 and any(f"{t.day} {_AYLAR[t.month - 1]}" == ek for t in komsular)
 
 
-def _ek_yeni_bilgi(not_, govde, sayim=False):
-    """Notun her cümlesi yoruma uymalı. Yorumun bağlama bağlı olduğu yerlerde yeni bilgi aranır."""
+def _ek_yeni_bilgi(not_, govde, sayim=False, genis=False):
+    """Notun her cümlesi yoruma uymalı. Yorumun bağlama bağlı olduğu yerlerde yeni bilgi aranır.
+    genis: üçüncü geçişin ek yorum cümleleri de tanınır (_uc_yorum_mu, _UC_BUGUN_RE)."""
     govde = _kucuk(govde)
-    cumleler = [(c, sayim and i == 0 or _acik_not(c), _bugun_mu(c)) for i, c in enumerate(_ek_cumleler(not_))]
+    cumleler = [(c, sayim and i == 0 or _acik_not(c), _bugun_mu(c) or genis and _uc_bugun_mu(c))
+                for i, c in enumerate(_ek_cumleler(not_))]
     bugunlu = any(bugun for _, _, bugun in cumleler)
     govde_somut = _somutlar(govde)
     govde_tarih = {" ".join(t.split()) for t in re.findall(rf"\b{_TARIH}\b", govde)}
@@ -253,9 +255,9 @@ def _ek_yeni_bilgi(not_, govde, sayim=False):
         gonderme = _GONDERME_RE.search(c)
         if gonderme:
             oncesi = _EK_NOT_BASI.sub("", c[:gonderme.start()]).strip("*_ ,")
-            if oncesi and not _GONDERILEN_RE.search(oncesi):
+            if oncesi and not _GONDERILEN_RE.search(oncesi) and not (genis and _YAZDIM_RE.search(oncesi)):
                 return True
-        yorum = _ek_yorum_mu(c, govde_somut)
+        yorum = _ek_yorum_mu(c, govde_somut) or genis and _uc_yorum_mu(c)
         aktarma = _AKTARMA_RE.search(c)
         if aktarma and not aktarma["hedef"]:
             return True
@@ -310,7 +312,56 @@ def _ayir_ek(metin):
     return metin, ""
 
 
+# Üçüncü geçiş (07.12.2026, sürüm 1.8 yama denemesi tanısı; docs/v1.8-yama-plani.md): sınav 7 ve 8'in kurumsal,
+# ansiklopedik ve e-posta türlerindeki 58 taslakta 13 nottan 5'i kaçtı; ikisi ürün metninde kaldı (hakem 5 ve 10, yalın 29
+# ve 34). Yalnız önceki iki geçiş not bulamadığında ve yalnız boş satırdan sonra gelen bir çizginin altındaki blokta
+# çalışır. Blok bir not işaretiyle başlamalı ("Not:", "İki not:") ya da her paragrafında açık bir not cümlesi olmalı (kelime
+# sayımı gibi). Tanınan ek yorumlar: yazarın imza, ad, yıl ya da tarih üstüne işi ("Yıl belirtmedim", "imzaya yalnızca unvan
+# yazıldı"), yazarın bugünkü tarihinden metindeki tarihe yorum ("Bugün 6 Aralık 2026 olduğundan ... geçmişte kalıyor"),
+# gönderememe ("Gönderme aracım olmadığı için e-posta gönderilmedi") ve yazarın işinden sonra "göndermeden önce".
+_UC_NOT_BASI = re.compile(r"^[\s*_(\[]*(?:(?:bir|iki|üç|dört|birkaç|bazı)\s+)?not(?:lar)?[\s*_]*:", re.I)
+# Ek yorumlar dar kalıplardır: "Not: Toplantı tarihini takvime ekledim" ya da "Not: İmzalı formu ekledim" metinde kalır.
+_UC_YORUM_RE = re.compile(
+    r"\byıl\w* (?:da |de )?(?:belirtmedim|eklemedim|yazmadım|belirtilmedi|eklenmedi|yazılmadı)\b"
+    r"|\btarih\w* (?:[\w’']+ ){0,3}?(?:yazdım|bıraktım|dokunmadım)\b"
+    r"|\b(?:imza\w*|ad(?:ı|ın|ını|ınız|ınızı)?|unvan\w*)\b.*\b(?:boş bıraktım|bıraktım|eklemedim|yazmadım|yazıldı|bırakıldı)\b"
+    r"|\bgönderme (?:aracım|imkânım|imkanım|olanağım)\b")
+_UC_BUGUN_RE = re.compile(r"\b(?:sistem (?:saati|tarihi)(?:ne göre)?,?\s+)?bugün(?:ün tarihi)?,?\s+" + _TARIH
+                          + r"(?:\s+\d{4})?(?:,? yani| olduğundan| olduğu için)\b"
+                          + r".*\b(?:geçmiş\w*|geçti\w*|ileri\w*|gelecek yıl\w*|denk gel\w*)")
+
+
+def _uc_bugun_mu(c):
+    return bool(_UC_BUGUN_RE.search(c))
+
+
+def _uc_yorum_mu(c):
+    return bool(_UC_YORUM_RE.search(c))
+
+
+def _ayir_uc(metin):
+    duz = metin.replace("\r\n", "\n").replace("\r", "\n").rstrip()
+    ayiraclar = list(_AYIRAC.finditer(duz))
+    if not ayiraclar:
+        return metin, ""
+    son = ayiraclar[-1]
+    govde, not_ = duz[:son.start()].rstrip(), duz[son.end():].strip()
+    par = _paragraflar(not_)
+    if not govde.strip() or _EK_AYIRAC.fullmatch(govde) or not 1 <= len(par) <= 3 or len(not_.split()) > 120:
+        return metin, ""
+    sayim = len(par) == 1 and _sayimla_baslar(not_)
+    # Not başı tek başına yetmez ("Not: İmzalı formu ekledim." metinde kalır): blokta ek kalıplardan biri de olmalı.
+    ek = any(_uc_yorum_mu(c) or _uc_bugun_mu(c) for c in _ek_cumleler(not_))
+    isaret = sayim or _UC_NOT_BASI.match(not_) and ek or all(any(map(_acik_not, _ek_cumleler(p))) for p in par)
+    if isaret and not _ek_yeni_bilgi(not_, govde, sayim, genis=True):
+        return govde, not_
+    return metin, ""
+
+
 def ayir(metin):
     """(gövde, not): taslağın sonundaki yazar notunu ayırır; not yoksa (metin, "")."""
     govde, not_ = _ayir_eski(metin)
-    return (govde, not_) if not_ else _ayir_ek(metin)
+    if not_:
+        return govde, not_
+    govde, not_ = _ayir_ek(metin)
+    return (govde, not_) if not_ else _ayir_uc(metin)
