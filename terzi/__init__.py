@@ -1,3 +1,3 @@
 """Kelime Terzisi: yapay zekanın yazdığı Türkçedeki izleri bulan ve düzelten araç."""
 
-SURUM = "1.9.0"
+SURUM = "2.1.0"

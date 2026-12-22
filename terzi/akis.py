@@ -25,6 +25,10 @@ ANLAM_KIPLERI = ("olgu", "siki", "siki-hedef", "envanter", "tur", "yok")
 # Sınav 9 (v1.7, 120 görev, docs/v1.7-sinav9-plani.md bölüm 12): yalından +5,00 [+3,02, +7,15]; uzun yol türlerinin 60
 # yeni görevinde +10,18 [+6,69, +13,92]; iki kör anlam denetiminde ağır bulgu 21, yalın 31.
 YALIN_TURLERI = frozenset({"haber", "akademik", "blog", "hukuk", "teknik", "sosyal"})
+# v2.1 (docs/v2.1-sinav-plani.md bölüm 8): bu türlerde yazım yardımıyla yazılan taslak teslimden önce `duzelt`ten geçer.
+# Kilitli sınav, 80 yeni görev, Claude yazarlar: 52,2; yalnız yazım yardımı 31,0; ham 29,9. Kör denetimde ağır anlam
+# hatası 12, hamda 30. Öbür türlerde bu yol kanıtlanmadı; anlatıda ağır hata hamdan fazla çıktı.
+YAZ_DUZELT_TURLERI = frozenset({"ajan", "ansiklopedik", "eposta", "kurumsal", "rapor"})
 URUN_AKISI = dict(okur_kilit=False, son_okur=1, yama_turu=3, okur_yapi=True, yalin_turler=YALIN_TURLERI)
 # Her kip sırayla çalışan denetim ve onarım döngüleridir (bilgi.ISTEMLER anahtarları). hedef: sıkı denetimin
 # kaçırdığı istek ve koşul, kapsam, eklenen ayrıntı farkları (bilgi.hedef_istem).

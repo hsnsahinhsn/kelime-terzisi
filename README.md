@@ -4,7 +4,7 @@ Kelime Terzisi, yapay zekâ ajanlarının yazdığı Türkçedeki yapay kalıpla
 
 Araç iki işi yapar:
 
-- Ajan Türkçe bir metin yazmadan önce türün insan yazısı örneklerini ve bir uydurma yasağını görür. Bir kanca yazılan metni denetler.
+- Ajan Türkçe bir metin yazmadan önce türün insan yazısı örneklerini ve bir uydurma yasağını görür. Beş türde (ajan yanıtı, ansiklopedik, e-posta, kurumsal, rapor) yazdığı taslak teslimden önce düzelticiden geçer. Bir kanca yazılan metni denetler.
 - Yazılmış bir metni denetler ve anlamını koruyarak yeniden yazar.
 
 ## Neler var
@@ -12,22 +12,45 @@ Araç iki işi yapar:
 1. Denetçi: 98 kural, 13 tür. Bulgular üç sınıftadır: yapay zekâ izi, yazım (TDK) ve üslup.
 2. Düzeltici: türe göre iki yoldan biriyle çalışır. Haber, akademik, blog, hukuk, teknik ve sosyal medya türlerinde metni tek bir yalın düzeltme isteğiyle yeniden yazar (Claude Opus). Ölçümde uzun akış bu türlerde yalın istemden tutarlı biçimde daha doğal çıkmadı. Öbür türlerde uzun akış çalışır: anlamı kilitli ilk yazım (rapor ve kurumsal dışında türün insan yazısı örnekleriyle), bilgi denetimi, bir okurun yapay bulduğu yerlerin yeniden yazımı, anlam onarımı, ikinci bir okur turu, en sonda üç turluk anlam döngüsü. Döngüde Opus anlam değişikliklerini arar ve yalnız ağır olanları en küçük değişiklikle onarır. Uzun akış Claude Sonnet ve Opus kullanır. Taslağın sonunda isteyene yazılmış bir not varsa ("Metin yaklaşık 128 kelime", "Not: Metne tarih eklemedim."), not düzeltmeden önce ayrılır ve ayrıca verilir. İmza, ad ya da yıl üstüne yazılmış notlar ("Yıl belirtmedim.") ve gönderememe notları da ayrılır.
 3. Anlam kilidi: düzeltilmiş metinde değişen sayıyı, adı, olumsuzluğu, yönü, alıntıyı ve ihtiyat sözünü bulur.
-4. Yazım istemi (`python3 -m terzi yazim`): türün en çok altı insan örneği ve bir uydurma yasağı. Claude Code becerisi (`skills/kelime-terzisi/`) ve `AGENTS.md` ajana bunu yazmadan önce çalıştırmasını söyler.
+4. Yazım istemi (`python3 -m terzi yazim`): türün en çok altı insan örneği ve bir uydurma yasağı. Claude Code becerisi (`skills/kelime-terzisi/`) ve `AGENTS.md` ajana bunu yazmadan önce çalıştırmasını söyler. Ajan yanıtı, ansiklopedik, e-posta, kurumsal ve rapor türlerinde komut, taslağın teslimden önce `duzelt` komutundan geçmesi gerektiğini de yazar.
 5. Yazım kancası (`hooks/`): ajanın yazdığı Türkçe dosyayı denetler.
 
-## Sürüm 1.9'da değişenler
+## Sürüm 2.1'de değişenler
 
-- Yazım istemi haber, akademik ve hukuk türlerinde altışar insan örneği verir. Önceki sürümde haberde 3, akademikte 2, hukukta 3 örnek vardı. Eklenen örnekler VOA Türkçe haberleri (kamu malı), DergiPark makale özetleri (CC BY 4.0) ve Resmî Gazete yönetmelikleridir (FSEK 31. madde).
-- Yazım yardımı ilk kez kilitli bir sınavla ölçüldü. Sonuç aşağıdadır.
-- Yazar notu ayırıcısı yeni not biçimlerini de ayırır (yukarıda, 2. madde). Düzelticide başka değişiklik yoktur.
+- Yazma ve düzeltme tek akışta birleşti. Ajan yanıtı, ansiklopedik, e-posta, kurumsal ve rapor türlerinde ajan taslağı yazar, düzelticiden geçirir ve düzeltilmiş metni teslim eder. Bir düzeltme çoğunlukla 2 ile 3 dakika sürer. Sınav sonucu aşağıdadır.
+- Öbür türlerde akış değişmedi. Bir geliştirme ölçümünde anlatı metinlerinde bu yol yardımsız metinden fazla ağır anlam hatası verdi (10 görevde 21 ve 10). Kalan türlerde kazanç kanıtlanmadı.
+- Düzeltici Claude Opus 5.6 ve Claude Sonnet 5.6 ile çalışır. Düzeltme istemleri ve yazım istemi değişmedi.
 
 ## Ölçüm
 
 Doğallık puanı, kör hakemin metni insan yazısı sayma olasılığıdır (0-100).
 
-İki iş ayrı sınavlarla ölçülür. Yazım yardımı sınavı, ajanın yazmadan önce gördüğü örneklerin ve kuralın etkisini ölçer. Düzeltici sınavı, yazılmış bir metnin yeniden yazımını ölçer. İki sınavın görevleri ve geçme eşikleri farklıdır, bu yüzden sayıları birbiriyle karşılaştırılmaz.
+Üç ayrı sınav vardır. Yaz ve düzelt sınavı iki adımın birlikte sonucunu ölçer. Yazım yardımı sınavı, ajanın yazmadan önce gördüğü örneklerin ve kuralın etkisini ölçer. Düzeltici sınavı, yazılmış bir metnin yeniden yazımını ölçer. Sınavların görevleri ve geçme eşikleri farklıdır, bu yüzden sayıları birbiriyle karşılaştırılmaz.
 
 Kilitli sınavda görevler ve geçme ölçütü sınavdan önce sabitlenir. Ürün sınav süresince değişmez.
+
+### Yaz ve düzelt (sürüm 2.1, 5 türde 80 yeni görev, her türde 16 görev)
+
+| Metin | Doğallık puanı (0-100) |
+|---|---|
+| Yardımsız yapay zekâ metni | 29,9 |
+| Yalnız yazım yardımıyla yazılan metin | 31,0 |
+| Yazım yardımıyla yazılıp düzelticiden geçen metin | 52,2 |
+| İnsan metni (başka ölçümlerde) | 85 ile 97 |
+
+Metinler insan düzeyine henüz ulaşmıyor.
+
+Taslakları Claude Opus 5.6 ve Claude Sonnet 5.6 yazdı. Her metni kör bir GPT hakemi iki kez puanladı. Bilgi, her karşılaştırmada iki kör GPT denetimiyle görev metnine karşı denetlendi. Örnekler görevin tam metnine göre seçildi ve örnek havuzu kuruluydu. Bütün görevler bilgi listesi içerir. Ansiklopedik görevler Vikipedi maddelerinden çıkarıldı, öbür görevler GPT ile yazılmış kurgusal iş senaryolarıdır.
+
+Ölçütün üç koşulu vardı. Yalnız yazım yardımına göre fark en az 5 puan, %95 aralığın alt ucu 0'dan büyük olmalı ve iki hakem koşusunda da fark artı çıkmalıydı. Hiçbir tür gerilememeliydi. Ağır anlam hatası yardımsız metindekinden fazla olmamalıydı. Üç koşul da tuttu.
+
+- Yalnız yazım yardımına göre fark 21,1 puandır (%95 aralık 17,7 ile 24,6). İki hakem koşusunda 21,5 ve 20,7 puan çıktı.
+- Türlere göre fark: e-posta 34,8, ajan yanıtı 24,0, ansiklopedik 20,5, kurumsal 13,3, rapor 13,1 puan.
+- Ağır anlam hatası düzeltilen metinlerde 12, yardımsız metinlerde 30 bulundu. Yalnız yazım yardımıyla yazılan metinlerle ayrı bir karşılaştırmada sayılar 23 ve 19 çıktı. Bu fark belirsizdir.
+- Metinler kısalır. Düzeltilen metinler istenen uzunluğun ortalama dörtte üçü kadardır. Bu oran yalnız yazım yardımında yüzde 88'dir.
+- Uzunluk farkı hesapla çıkarılınca fark yaklaşık 12,8 puandır (%95 aralık 7,9 ile 17,8). Bu bir tahmindir ve geçme ölçütüne girmez. Aynı hesapta rapor türünde kazanç görünmedi (0,6 puan).
+- Bir düzeltme ortalama 142 saniye, en çok 247 saniye sürdü.
+- Sınavda GPT yazmadı. Sonuç yalnız Claude modellerinin yazdığı metinler için geçerlidir. Örneksiz yazım bu sınavda ölçülmedi.
 
 ### Yazım yardımı (sürüm 1.9, 12 türde 120 yeni görev, her türde 10 görev)
 
@@ -47,7 +70,7 @@ Haber, hukuk, akademik ve ansiklopedik görevleri gerçek kaynaklardan çıkarı
 
 ### Düzeltici (sürüm 1.7, 12 türde 120 görev, her türde 10 görev)
 
-Taslaklar üç yapay zekâ modeliyle yazılır (Claude Opus, Claude Sonnet ve GPT). Düzeltmeler kör bir GPT hakemiyle iki kez puanlanır. Anlam, iki kör GPT denetimiyle kaynak taslağa karşı denetlenir. Karşılaştırma yalın istemledir ("yapay zekâ izlerini gider"). Düzeltici bu sınavdan sonra yalnız yazar notu ayırıcısında değişti.
+Taslaklar üç yapay zekâ modeliyle yazılır (Claude Opus, Claude Sonnet ve GPT). Düzeltmeler kör bir GPT hakemiyle iki kez puanlanır. Anlam, iki kör GPT denetimiyle kaynak taslağa karşı denetlenir. Karşılaştırma yalın istemledir ("yapay zekâ izlerini gider"). Düzeltici bu sınavdan sonra yalnız yazar notu ayırıcısında ve model sürümünde değişti (sınavda Claude 5.5, şimdi Claude 5.6 modelleri).
 
 Ölçütün üç koşulu vardı. Genel fark en az 5 puan, %95 aralığın alt ucu da 0'dan büyük olmalıydı. Hiçbir türün farkı -2 puanın altına düşmemeliydi. Ağır anlam hatası yalın istemdekinden fazla olmamalıydı. Üç koşul da tuttu.
 
@@ -97,7 +120,7 @@ python3 -m terzi duzelt METIN.md --tur TUR > DUZELTILMIS.md
 python3 -m terzi anlam METIN.md DUZELTILMIS.md
 ```
 
-Türler: genel, ajan, rapor, blog, kurumsal, teknik, haber, ansiklopedik, akademik, hukuk, anlati, sosyal, eposta. `--json` makine için çıktı verir. `denetle` ve `duzelt` komutlarında dosya yerine `-` yazılırsa metin standart girdiden okunur.
+Türler: genel, ajan, rapor, blog, kurumsal, teknik, haber, ansiklopedik, akademik, hukuk, anlati, sosyal, eposta. Ajan, ansiklopedik, eposta, kurumsal ve rapor türlerinde taslağı `duzelt` ile düzeltip teslim edin. Komut birkaç dakika sürer. Bir ajan çalıştırıyorsa komutun süre sınırı en az 10 dakika olmalıdır. `--json` makine için çıktı verir. `denetle` ve `duzelt` komutlarında dosya yerine `-` yazılırsa metin standart girdiden okunur.
 
 ## Gündelik örnekleri indir
 

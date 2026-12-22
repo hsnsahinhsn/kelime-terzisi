@@ -1,11 +1,11 @@
 ---
 name: kelime-terzisi
-description: Türkçe metin yazmadan önce ya da yazılmış bir Türkçe metni düzeltirken kullan. Yazmadan önce türün insan yazısı örneklerini ve uydurma yasağını verir. Yazılmış metindeki yapay zekâ izlerini (tekdüze -mektedir sonları, şişirme sözler, çeviri kalıpları, şablon kapanış, uzun tire) denetçiyle bulur ve anlamı koruyarak düzeltir.
+description: Türkçe metin yazmadan önce, yazdıktan sonra teslimden önce ya da yazılmış bir Türkçe metni düzeltirken kullan. Yazmadan önce türün insan yazısı örneklerini ve uydurma yasağını verir. Yazılmış metindeki yapay zekâ izlerini (tekdüze -mektedir sonları, şişirme sözler, çeviri kalıpları, şablon kapanış, uzun tire) denetçiyle bulur ve anlamı koruyarak düzeltir.
 ---
 
 # Kelime Terzisi
 
-Türkçe bir metin yazacaksan önce "Yazmadan önce" bölümünü izle. Bitmiş bir metni düzelteceksen "Düzeltme akışı" bölümünü izle.
+Türkçe bir metin yazacaksan önce "Yazmadan önce", sonra "Yazdıktan sonra" bölümünü izle. Bitmiş bir metni düzelteceksen "Düzeltme akışı" bölümünü izle.
 
 ## Yazmadan önce
 
@@ -21,7 +21,25 @@ Komut bu türde insanların yazdığı en çok altı kısa örnek ve bir kural v
 
 E-posta, ajan, sosyal ve blog örnekleri bir kez indirilir (aşağıda `havuz`). Komut "insan örneği yok" derse (genel tür) metni örneksiz yaz.
 
-Metni bitirince denetle ve yalnız bulunan yerleri düzelt.
+## Yazdıktan sonra
+
+Ajan, ansiklopedik, eposta, kurumsal ve rapor türlerinde yazdığın taslağı teslim etmeden önce düzelticiden geçir:
+
+1. Taslağı bir dosyaya yaz. Taslağı elle düzeltme; yazım kancası bulgu bildirirse de sonraki adıma geç.
+2. Düzelticiyi çalıştır. Düzeltme çoğunlukla 2 ile 3 dakika sürer; ölçümde en uzunu yaklaşık 4 dakikaydı. Komut aracının süre sınırını en az 10 dakika yap (Claude Code'da `timeout: 600000`) ya da komutu arka planda çalıştırıp bitmesini bekle.
+
+   ```sh
+   bash <beceri klasörü>/terzi.sh duzelt TASLAK.md --tur TUR > METIN.md
+   ```
+
+3. Komutun hatasız bittiğini (çıkış kodu 0) ve `METIN.md` dosyasının dolu olduğunu gör. Sonra metni görevle ve taslakla karşılaştır. Eksilen, değişen ya da eklenen bilgi varsa yalnız o yeri en küçük değişiklikle düzelt. Üsluba dokunma ve metni yeniden yazma. En sık kaçan üç fark "Düzeltme akışı" bölümünün sonundadır.
+4. `METIN.md` dosyasındaki metni teslim et. Görev bir uzunluk verdiyse ve metin belirgin biçimde kısa kaldıysa bunu kullanıcıya söyle; uzatmak için bilgi ekleme.
+
+Claude komut satırı aracı yoksa, komut hata verirse ya da kullanıcı beklemek istemezse taslağı denetle, yalnız bulunan yerleri düzelt ve metnin düzelticiden geçmediğini söyle. Komut hata verince `METIN.md` boş kalır; boş dosyayı teslim etme.
+
+80 yeni görevli kilitli sınavda bu yol 100 üzerinden 52,2 puan aldı. Yalnız yazım yardımıyla yazılan metin 31,0, yardımsız metin 29,9 puan aldı; insan metinleri başka ölçümlerde 85 ile 97 arasındadır. Ağır anlam hatası bu yolda 12, yardımsız metinde 30 çıktı. Metinler istenen uzunluktan ortalama dörtte bir kısa kaldı. Raporda eşit uzunlukta kazanç görünmedi. Sınavda yalnız Claude modelleri yazdı, örnek havuzu da kuruluydu; bu puanlar başka modeller ve örneksiz yazım için geçerli değildir.
+
+Öbür türlerde metni bitirince denetle ve yalnız bulunan yerleri düzelt. Yazdığın metne bu türlerde düzelticiyi kendiliğinden çalıştırma: anlatıda ağır anlam hatası yardımsız metinden fazla çıktı, öbürlerinde kazanç kanıtlanmadı.
 
 ## Denetçi
 
@@ -36,7 +54,7 @@ Türler: genel, ajan, rapor, blog, kurumsal, teknik, haber, ansiklopedik, akadem
 
 ## Düzeltme akışı
 
-Claude komut satırı aracı kuruluysa şu komutu çalıştır. Düzeltme birkaç dakika sürer.
+Claude komut satırı aracı kuruluysa şu komutu çalıştır. Düzeltme birkaç dakika sürer; komut aracının süre sınırını en az 10 dakika yap.
 
 ```sh
 bash <beceri klasörü>/terzi.sh duzelt METIN.md --tur TUR > DUZELTILMIS.md

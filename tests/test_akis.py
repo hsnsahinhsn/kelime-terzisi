@@ -403,7 +403,7 @@ class ModelTest(unittest.TestCase):
         def calistir(komut, **ayarlar):
             self.assertEqual(komut, [
                 "claude", "-p", "--output-format", "json", "--setting-sources", "", "--tools", "",
-                "--strict-mcp-config", "--no-session-persistence", "--effort", "xhigh", "--model", "claude-opus-5-5",
+                "--strict-mcp-config", "--no-session-persistence", "--effort", "xhigh", "--model", "claude-opus-5-6",
             ])
             bos = Path(ayarlar.pop("cwd"))
             self.assertEqual(list(bos.iterdir()), [])
@@ -437,10 +437,10 @@ class KomutTest(unittest.TestCase):
                 patch.dict(akis.URUN_AKISI, {}, clear=True):
             sonuc = json.loads(self.calis("duzelt", "-", "--tur", TUR, "--json"))
             self.assertEqual(self.calis("duzelt", "-", "--tur", TUR, "--anlam", "yok"), KAYNAK + "\n")
-        self.assertEqual(fabrika.call_args_list, [call("claude-opus-5-5"), call("claude-sonnet-5-5")] * 2)
+        self.assertEqual(fabrika.call_args_list, [call("claude-opus-5-6"), call("claude-sonnet-5-6")] * 2)
         self.assertEqual(sonuc["metin"], KAYNAK)
         self.assertEqual((sonuc["modeller"]["yazar"], sonuc["modeller"]["okur"], sonuc["effort"]),
-                         ("claude-opus-5-5", "claude-sonnet-5-5", "xhigh"))
+                         ("claude-opus-5-6", "claude-sonnet-5-6", "xhigh"))
         self.assertEqual([x["kip"] for x in sonuc["adimlar"][-2:]], list(akis.ANLAM_DONGULERI[akis.ANLAM_VARSAYILAN]))
 
     def test_istem_v11_ilk_istemle_ayni(self):

@@ -4,8 +4,8 @@ import os
 import subprocess
 from tempfile import TemporaryDirectory
 
-OPUS = "claude-opus-5-5"
-SONNET = "claude-sonnet-5-5"
+OPUS = "claude-opus-5-6"
+SONNET = "claude-sonnet-5-6"
 # Sunucunun model ve efor standardı (20.11.2026): her çağrı eforu açık yazar. --setting-sources "" ayar
 # dosyasını okutmaz; --effort verilmezse model kendi varsayılanıyla çalışır (20.11.2026 öncesi ölçümler böyleydi).
 EFOR = "xhigh"

@@ -36,6 +36,7 @@ class Kanca(unittest.TestCase):
         ilk = self.calistir("yazim", girdi)
         self.assertEqual(json.loads(ilk)["decision"], "block")
         self.assertIn("uzun tire", ilk)  # B001 bulgusu metne girdi
+        self.assertIn("elle düzeltme: taslağı `duzelt` komutundan geçir", json.loads(ilk)["reason"])
         self.assertEqual(self.calistir("yazim", girdi), "")  # ikinci kez susar
 
     def test_kod_ve_ingilizce_dosyada_sessiz(self):

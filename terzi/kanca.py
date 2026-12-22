@@ -18,6 +18,9 @@ from pathlib import Path
 
 UZANTI = {".md", ".markdown", ".txt", ".rst", ".html", ".tex"}
 EN_COK = 3
+# Kanca metnin türünü bilmez; taslağı düzelticiden geçecek türlerde ajan elle düzeltmeye geçmesin.
+DUZELTICI_NOTU = (" Metin ajan, ansiklopedik, eposta, kurumsal ya da rapor türündeyse bu yerleri elle düzeltme: taslağı "
+                  "`duzelt` komutundan geçir. Düzelticiden geçmiş metni olduğu gibi bırak.")
 TR_HARF = re.compile(r"[çğışöüÇĞİŞÖÜ]")
 TR_SOZ = re.compile(r"\b(?:ve|bir|bu|için|ile|olarak|daha|gibi|değil|çok)\b", re.I)
 
@@ -87,7 +90,7 @@ def yazim(girdi):
         return None
     d[anahtar] = d.get(anahtar, 0) + 1
     _kaydet(oturum, d)
-    return {"decision": "block", "reason": mesaj}
+    return {"decision": "block", "reason": mesaj + DUZELTICI_NOTU}
 
 
 def son_yanit(transcript):

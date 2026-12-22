@@ -8,6 +8,8 @@ Yazım kartı (kart.md) bu akışta yok: v1.0 ölçümünde bilgili taslaklarda 
 Metin ölçülen istemle harfi harfine aynıdır (tests/test_yazim.py denetler). Ölçümde Claude yazarlar istemi sistem
 isteminde, GPT görevin başında gördü; ikisi de kazandı.
 """
+import os
+
 from . import akis
 
 GIRIS = "Türkçe metin yazarken aşağıdaki insan yazısı örneklerine bak.\n\n"
@@ -30,3 +32,14 @@ def istem(orn):
 def yazim_istemi(tur, konu=""):
     """Türün en çok altı insan örneği; seçim konuya bağlıdır (konu yoksa türe)."""
     return istem(akis.ornekler(konu.strip() or tur, tur))
+
+
+def teslim_adimi(tur):
+    """Yazdıktan sonra yapılacak iş; ölçülen isteme girmez, komut bunu standart hataya yazar."""
+    if tur not in akis.YAZ_DUZELT_TURLERI:
+        return ""
+    komut = os.environ.get("KT_KOMUT") or "python3 -m terzi"  # beceri betiği kendi yolunu verir
+    return (f"terzi: {tur} türünde taslağı elle düzeltme. Teslimden önce düzelticiden geçir, onun çıktısını teslim et:\n"
+            f"  {komut} duzelt TASLAK.md --tur {tur} > METIN.md\n"
+            "Düzeltme çoğunlukla 2 ile 3 dakika sürer, metin genellikle kısalır. Komutun süre sınırını en az 10 dakika yap "
+            "ve bitmesini bekle. Komut hata verirse ya da METIN.md boşsa taslağı `denetle` ile denetle.")

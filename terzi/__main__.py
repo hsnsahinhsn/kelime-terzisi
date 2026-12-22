@@ -60,7 +60,7 @@ def main(argv=None):
         from .anlam import main as anlam_main
         return anlam_main([a.kaynak, a.sonuc] + (["--json"] if a.json else []))
     if a.komut == "yazim":
-        from .yazim import yazim_istemi
+        from .yazim import teslim_adimi, yazim_istemi
         try:
             metin = yazim_istemi(a.tur, a.konu)
         except (OSError, ValueError, akis.AkisHatasi) as e:  # ValueError: bozuk UTF-8 ya da JSON
@@ -73,6 +73,8 @@ def main(argv=None):
             print(f"terzi: {a.tur} örnekleri yok; `python3 -m terzi havuz` komutunu çalıştırın.", file=sys.stderr)
         else:
             print(f"terzi: {a.tur} türünde insan örneği yok; metni örneksiz yaz.", file=sys.stderr)
+        if adim := teslim_adimi(a.tur):
+            print(adim, file=sys.stderr)
         return 0
     if a.komut == "kart":
         from .duzeltici import kart
