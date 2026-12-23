@@ -39,7 +39,10 @@ def teslim_adimi(tur):
     if tur not in akis.YAZ_DUZELT_TURLERI:
         return ""
     komut = os.environ.get("KT_KOMUT") or "python3 -m terzi"  # beceri betiği kendi yolunu verir
-    return (f"terzi: {tur} türünde taslağı elle düzeltme. Teslimden önce düzelticiden geçir, onun çıktısını teslim et:\n"
-            f"  {komut} duzelt TASLAK.md --tur {tur} > METIN.md\n"
-            "Düzeltme çoğunlukla 2 ile 3 dakika sürer, metin genellikle kısalır. Komutun süre sınırını en az 10 dakika yap "
-            "ve bitmesini bekle. Komut hata verirse ya da METIN.md boşsa taslağı `denetle` ile denetle.")
+    return (f"terzi: {tur} türünde taslağı elle düzeltme. Teslimden önce düzelticiden geçir:\n"
+            f"  {komut} duzelt TASLAK.md --tur {tur} --yardimli > METIN.md\n"
+            "Düzeltme çoğunlukla 1 ile 4 dakika sürer, metin genellikle kısalır. Komutun süre sınırını en az 10 dakika yap "
+            "ve bitmesini bekle. Sonra METIN.md dosyasını görevle ve taslakla karşılaştır, yalnız eksilen, değişen ya da "
+            "eklenen bilgiyi düzelt ve bu metni teslim et. Çıkış kodu 3 ise metin hazırdır, ama anlamı değişmiş olabilecek "
+            "yerler standart hataya yazılmıştır; önce onlara bak. Komut hata verirse ya da METIN.md boşsa taslağı `denetle` "
+            "ile denetle.")

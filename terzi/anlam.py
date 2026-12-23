@@ -1,5 +1,5 @@
 """Türkçe metnin düzeltilmiş halinde anlam değişikliği işaretlerini bulur."""
-import argparse, json, re, sys, unicodedata
+import argparse, json, re, sys, textwrap, unicodedata
 from collections import Counter, defaultdict
 from dataclasses import asdict, dataclass
 from decimal import Decimal, localcontext
@@ -23,6 +23,7 @@ SAYI = re.compile(rf"{TARIH}|{SAAT}|{RAKAM}")
 KISALTMA = r"(?:(?i:dr|prof|doç|av|sn|op|uzm|yrd)|[A-ZÇĞİÖŞÜÂÎÛ])\."
 PARCA = re.compile(rf"(?:{SAYI.pattern})(?:['’]{HARF}+)?|{KISALTMA}|{KELIME}|\n[^\S\n]*\n|[^\s]")
 KOD = re.compile(r"(?<![\\`])(`+)(?!`).*?(?<!`)\1(?!`)", re.S)
+CIT = re.compile(r"([ \t>]*)(`{3,}|~{3,})(.*)")
 PARAGRAF = re.compile(r"(\r?\n[^\S\r\n]*\r?\n)")
 URL = re.compile(r'''\b(?:https?://|ftp://|www\.)(?:[^\s<>()"“”«»]|\([^\s<>()]*\))+''', re.I)
 ALINTI = re.compile(r'«([^»]*)»|“([^”]*)”|"([^"]*)"')
@@ -51,11 +52,56 @@ IHTIYAT = set("muhtemelen belki galiba sanki görünüyor yaklaşık civarında 
 IDDIA = re.compile(r"iddia(?:lar)?(?:sı(?:na|nı|nın|nda|ndan)?|y[ıa]|dan?|nın|m(?:a|ı)?)?")
 YETERLIK = re.compile(r"[ae]bil(?:ir|ecek|eceğ)(?:[a-zçğıöşü]*)$")
 
-def _temizle(metin):
+# Kuralların aramadığı konular; komut temiz sonuçta da yazar ki boş çıktı "anlam aynı" sanılmasın.
+DENETLENMEYEN = ("terzi: bu karşılaştırma kurallarla çalışır; sayı, ad, olumsuzluk, yön, alıntı, kod ve bağlantı farkı arar. "
+                 "Şunları denetlemez: kimin ne yaptığı, rica ve zorunluluk gücü, koşul, kapsam, yalnız cümle başında geçen ad, "
+                 "bir cümleden öbürüne kayan olumsuzluk, http ya da www ile başlamayan adres. Bunlar için iki metni okuyarak karşılaştırın.")
+
+def _bloklar(metin):
+    """Çitle (``` ya da ~~~) ayrılmış kod blokları: (kalan metin, bloklar). Kapanmayan blok metnin sonuna kadar sürer.
+    Bloğun içindeki boşluklar korunur, bütün bloğun birlikte kayması fark sayılmaz. Alıntıdaki (>) bloğu yalnız aynı
+    derinlikteki çit kapatır, alıntı bitince blok da biter."""
+    kalan, bloklar, cit, derinlik, blok = [], [], "", 0, []
+    for satir in metin.split("\n"):
+        m = CIT.fullmatch(satir)
+        if cit and derinlik and not satir.lstrip().startswith(">"):
+            bloklar.append(blok)
+            cit, blok = "", []
+        if cit:
+            if m and m[2].startswith(cit) and m[1].count(">") == derinlik and not m[3].strip():
+                bloklar.append(blok)
+                cit, blok = "", []
+            else:
+                blok.append(satir)
+        elif m and not (m[2][0] == "`" and "`" in m[3]):
+            cit, derinlik = m[2], m[1].count(">")
+            kalan.append("")
+        else:
+            kalan.append(satir)
+    if cit:
+        bloklar.append(blok)
+    return "\n".join(kalan), [textwrap.dedent("\n".join(b)).strip("\n") for b in bloklar]
+
+def _ayir(metin):
+    """Kod parçaları ve web adresleri metinden ayrılır: (kalan metin, kodlar, adresler). İkisi birebir karşılaştırılır."""
+    metin, bloklar = _bloklar(metin.replace("\r\n", "\n"))
+    kodlar, adresler = Counter(bloklar), Counter()
+    def kod_yerine(eslesme):
+        n = len(eslesme[1])
+        kodlar[eslesme[0][n:-n].strip()] += 1
+        return " "
     def url_yerine(eslesme):
-        adres = eslesme[0]
-        return " " + adres[len(adres.rstrip(".,;:!?")):]
-    return URL.sub(url_yerine, "".join(KOD.sub(" ", p) for p in PARAGRAF.split(metin)))
+        adres, i = eslesme[0], eslesme.start()
+        acili = i and eslesme.string[i - 1] == "<"
+        while i and eslesme.string[i - 1].isspace():
+            i -= 1
+        # Markdown bağlantısının içinde sondaki noktalama adrestendir, düz yazıda cümleden.
+        if not (acili or eslesme.string.endswith("](", 0, i)):
+            adres = adres.rstrip(".,;:!?")
+        adresler[adres] += 1
+        return " " + eslesme[0][len(adres):]
+    metin = "".join(KOD.sub(kod_yerine, p) for p in PARAGRAF.split(metin))
+    return URL.sub(url_yerine, metin), kodlar, adresler
 
 def _katla(metin):
     return metin.translate(CEVIRI).lower()
@@ -76,7 +122,8 @@ def _kok(kelime):
     return re.split("['’]", kelime, maxsplit=1)[0]
 
 def _adlar(cumleler, yalniz):
-    adlar = set()
+    """(ad olduğu yazımından belli sözcükler, cümle başında olduğu için belli olmayan büyük harfli sözcükler)"""
+    adlar, belirsiz = Counter(), Counter()
     for cumle in cumleler:
         for i, parca in enumerate(p for p in cumle if p[0].isalnum()):
             kok = _kok(parca)
@@ -84,8 +131,10 @@ def _adlar(cumleler, yalniz):
             # Kesme işareti ve tek sözcüklü girdi, cümle başında da ad işareti sayılır.
             buyuk_harfli = kok[0].isupper() and (i or kok != parca or yalniz)
             if not parca.endswith(".") and (kisaltma or buyuk_harfli):
-                adlar.add(_katla(kok))
-    return adlar
+                adlar[_katla(kok)] += 1
+            elif kok[0].isupper() and not parca.endswith("."):
+                belirsiz[_katla(kok)] += 1
+    return adlar, belirsiz
 
 def _sayi_koku(parca):
     if parca in ("yüzde", "binde", "ona", "onu", "onun", "onda", "ondan"):
@@ -206,6 +255,13 @@ def _eksik_eklenen(tur, kaynak, sonuc):
     for deger, adet in sorted((sonuc - kaynak).items()):
         yield Fark(tur, "guclu", "", deger, f"{adet} kez eklendi.")
 
+def _ad_kaymasi(kaynak, sonuc):
+    """İki metinde de geçen adlardan biri azalırken öbürü arttıysa bir cümlenin kişisi değişmiş olabilir."""
+    ortak = sorted(kaynak.keys() & sonuc.keys())
+    azalan, artan = [a for a in ortak if sonuc[a] < kaynak[a]], [a for a in ortak if sonuc[a] > kaynak[a]]
+    if azalan and artan:
+        yield Fark("ad_kaymasi", "zayif", ", ".join(azalan), ", ".join(artan), "İlk adlar azaldı, ikinciler arttı.")
+
 def _adet_farki(tur, duzey, kaynak, sonuc, ayrinti):
     if kaynak != sonuc:
         yield Fark(tur, duzey, str(kaynak), str(sonuc), ayrinti)
@@ -228,16 +284,20 @@ def _alintilar(metin):
 
 def karsilastir(kaynak: str, sonuc: str) -> list[Fark]:
     """Kaynak ve sonuç arasındaki anlam değişikliği işaretlerini döndürür."""
-    kaynak, sonuc = _temizle(kaynak), _temizle(sonuc)
+    (kaynak, *k_ayri), (sonuc, *s_ayri) = _ayir(kaynak), _ayir(sonuc)
     eski, yeni = [list(_cumleler(unicodedata.normalize("NFC", m))) for m in (kaynak, sonuc)]
     yalniz = all(len(c) == 1 and len(c[0]) == 1 for c in (eski, yeni))
-    adlar = [_adlar(c, yalniz) for c in (eski, yeni)]
+    (k_ad, k_bas), (s_ad, s_bas) = [_adlar(c, yalniz) for c in (eski, yeni)]
+    # Cümle başındaki sözcük, iki metnin herhangi bir yerinde ad olarak geçiyorsa addır.
+    bilinen = k_ad.keys() | s_ad.keys()
+    adlar = [Counter({a: ad[a] + bas[a] for a in bilinen if ad[a] + bas[a]}) for ad, bas in ((k_ad, k_bas), (s_ad, s_bas))]
     eski, yeni = [[_katla(p) for p in c] for c in eski], [[_katla(p) for p in c] for c in yeni]
     sayilar = [_sayilar(c) for c in (eski, yeni)]
     sayimlar = [Counter({s: b.total() for s, b in sayi.items()}) for sayi in sayilar]
     farklar = list(_eksik_eklenen("sayi", *sayimlar))
     farklar.extend(_sayi_baglam(*sayilar))
-    farklar.extend(_eksik_eklenen("ad", *(Counter(a) for a in adlar)))
+    farklar.extend(_eksik_eklenen("ad", *(Counter(a.keys()) for a in adlar)))
+    farklar.extend(_ad_kaymasi(*adlar))
     farklar.extend(_adet_farki("olumsuz", "guclu", sum(map(_olumsuz, eski)), sum(map(_olumsuz, yeni)),
                                "Olumsuzluk sayısı değişti."))
     farklar.extend(_yon_farki(eski, yeni))
@@ -245,6 +305,8 @@ def karsilastir(kaynak: str, sonuc: str) -> list[Fark]:
                                "İhtiyat ifadesi sayısı değişti."))
     for alinti, adet in sorted((_alintilar(kaynak) - _alintilar(sonuc)).items()):
         farklar.append(Fark("alinti", "guclu", alinti, "", f"{adet} alıntı aynen korunmadı."))
+    for tur, once, sonra in zip(("kod", "baglanti"), k_ayri, s_ayri):
+        farklar.extend(_eksik_eklenen(tur, once, sonra))
     return farklar
 
 def main(argv=None):
@@ -264,6 +326,7 @@ def main(argv=None):
     else:
         for f in farklar:
             print(f"{f.duzey} {f.tur} {f.kaynakta!r} → {f.sonucta!r}. {f.ayrinti}")
+    print(DENETLENMEYEN, file=sys.stderr)
     return int(any(f.duzey == "guclu" for f in farklar))
 
 if __name__ == "__main__": raise SystemExit(main())

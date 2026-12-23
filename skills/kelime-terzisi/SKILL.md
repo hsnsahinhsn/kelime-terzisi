@@ -23,23 +23,32 @@ E-posta, ajan, sosyal ve blog örnekleri bir kez indirilir (aşağıda `havuz`).
 
 ## Yazdıktan sonra
 
-Ajan, ansiklopedik, eposta, kurumsal ve rapor türlerinde yazdığın taslağı teslim etmeden önce düzelticiden geçir:
+Ajan, akademik, ansiklopedik, blog, eposta, kurumsal, rapor, sosyal ve teknik türlerinde yazdığın taslağı teslim etmeden önce düzelticiden geçir. Akademik, blog, sosyal ve teknik türlerinde bunun bir koşulu var: metni `yazim` komutunun verdiği örneklere bakarak yazmış ol. Bu dört türde örneksiz yazdığın taslağı düzelticiden geçirme, bölümün sonundaki gibi denetle.
 
 1. Taslağı bir dosyaya yaz. Taslağı elle düzeltme; yazım kancası bulgu bildirirse de sonraki adıma geç.
-2. Düzelticiyi çalıştır. Düzeltme çoğunlukla 2 ile 3 dakika sürer; ölçümde en uzunu yaklaşık 4 dakikaydı. Komut aracının süre sınırını en az 10 dakika yap (Claude Code'da `timeout: 600000`) ya da komutu arka planda çalıştırıp bitmesini bekle.
+2. Düzelticiyi çalıştır. Düzeltme çoğunlukla 1 ile 4 dakika sürer; ölçümde en uzunu yaklaşık 5 dakikaydı. Komut aracının süre sınırını en az 10 dakika yap (Claude Code'da `timeout: 600000`) ya da komutu arka planda çalıştırıp bitmesini bekle.
 
    ```sh
-   bash <beceri klasörü>/terzi.sh duzelt TASLAK.md --tur TUR > METIN.md
+   bash <beceri klasörü>/terzi.sh duzelt TASLAK.md --tur TUR --yardimli > METIN.md
    ```
 
-3. Komutun hatasız bittiğini (çıkış kodu 0) ve `METIN.md` dosyasının dolu olduğunu gör. Sonra metni görevle ve taslakla karşılaştır. Eksilen, değişen ya da eklenen bilgi varsa yalnız o yeri en küçük değişiklikle düzelt. Üsluba dokunma ve metni yeniden yazma. En sık kaçan üç fark "Düzeltme akışı" bölümünün sonundadır.
+   `--yardimli`, taslağın `yazim` yardımıyla yazıldığını bildirir ve akademik, blog, sosyal ve teknik türlerinde uzun düzeltme yolunu açar. Öbür türlerde bir şey değiştirmez. Yardımsız yazılmış ya da kullanıcının verdiği bir metinde bu seçeneği kullanma.
+
+3. Komutun çıkış koduna bak. 0 ise metin hazırdır. 3 ise `METIN.md` doludur, ama son anlam denetiminde açık kalan yerler vardır ve komut bunları standart hataya yazar. Yazılan her yeri taslakla karşılaştır; anlam gerçekten değiştiyse yalnız o yeri düzelt. Başka bir kod hatadır. 0 ve 3 kodlarında metni görevle ve taslakla karşılaştır. Eksilen, değişen ya da eklenen bilgi varsa yalnız o yeri en küçük değişiklikle düzelt. Üsluba dokunma ve metni yeniden yazma. En sık kaçan üç fark "Düzeltme akışı" bölümünün sonundadır.
 4. `METIN.md` dosyasındaki metni teslim et. Görev bir uzunluk verdiyse ve metin belirgin biçimde kısa kaldıysa bunu kullanıcıya söyle; uzatmak için bilgi ekleme.
 
-Claude komut satırı aracı yoksa, komut hata verirse ya da kullanıcı beklemek istemezse taslağı denetle, yalnız bulunan yerleri düzelt ve metnin düzelticiden geçmediğini söyle. Komut hata verince `METIN.md` boş kalır; boş dosyayı teslim etme.
+Claude komut satırı aracı yoksa, komut hata verirse ya da kullanıcı beklemek istemezse taslağı denetle, yalnız bulunan yerleri düzelt ve metnin düzelticiden geçmediğini söyle. Komut hata verince (çıkış kodu 0 ve 3 dışında) `METIN.md` boş kalır; boş dosyayı teslim etme.
 
-80 yeni görevli kilitli sınavda bu yol 100 üzerinden 52,2 puan aldı. Yalnız yazım yardımıyla yazılan metin 31,0, yardımsız metin 29,9 puan aldı; insan metinleri başka ölçümlerde 85 ile 97 arasındadır. Ağır anlam hatası bu yolda 12, yardımsız metinde 30 çıktı. Metinler istenen uzunluktan ortalama dörtte bir kısa kaldı. Raporda eşit uzunlukta kazanç görünmedi. Sınavda yalnız Claude modelleri yazdı, örnek havuzu da kuruluydu; bu puanlar başka modeller ve örneksiz yazım için geçerli değildir.
+Bu yol iki kilitli sınavda ölçüldü. Puanlar 100 üzerindendir; insan metinleri başka ölçümlerde 85 ile 97 puan aldı.
 
-Öbür türlerde metni bitirince denetle ve yalnız bulunan yerleri düzelt. Yazdığın metne bu türlerde düzelticiyi kendiliğinden çalıştırma: anlatıda ağır anlam hatası yardımsız metinden fazla çıktı, öbürlerinde kazanç kanıtlanmadı.
+| Sınav | Yardımsız metin | Yalnız yazım yardımı | Yardım ve düzeltici | Ağır anlam hatası (düzeltilen / yardımsız) |
+|---|---|---|---|---|
+| Ajan, ansiklopedik, eposta, kurumsal, rapor (80 görev) | 29,9 | 31,0 | 52,2 | 12 / 30 |
+| Akademik, blog, sosyal, teknik (64 görev) | 30,7 | 33,3 | 53,9 | 8 / 18 |
+
+Düzelticiden geçen metinde, yalnız yazım yardımıyla yazılan metne göre daha çok ağır anlam hatası bulundu (ilk sınavda 23'e 19, ikincide 13'e 4). Bu yüzden 3. adımı atlama. Metinler istenen uzunluktan ortalama dörtte bir kısa kaldı. Raporda eşit uzunlukta kazanç görünmedi. Sınavlarda yalnız Claude modelleri yazdı, örnek havuzu da kuruluydu; bu puanlar başka modeller ve örneksiz yazım için geçerli değildir.
+
+Haber, hukuk, anlati ve genel türlerinde metni bitirince denetle ve yalnız bulunan yerleri düzelt. Yazdığın metne bu türlerde düzelticiyi kendiliğinden çalıştırma: geliştirme ölçümlerinde anlatı, haber ve hukukta ağır anlam hatası yardımsız metinden fazla çıktı, genel türde ölçüm yok.
 
 ## Denetçi
 
@@ -60,11 +69,13 @@ Claude komut satırı aracı kuruluysa şu komutu çalıştır. Düzeltme birka�
 bash <beceri klasörü>/terzi.sh duzelt METIN.md --tur TUR > DUZELTILMIS.md
 ```
 
-Haber, akademik, blog, hukuk, teknik ve sosyal türlerinde komut metni tek bir yalın düzeltme isteğiyle yeniden yazar. Ölçümde tam akış bu türlerde yalın düzeltmeden tutarlı biçimde daha doğal çıkmadı. Ortalama doğallık farkı haberde 30 geliştirme görevinde yaklaşık -9 puandı; sınav 7'de akademikte -14,00, hukukta -0,85, teknikte -0,55, sosyalde -0,20 puandı. Blogda sonuçlar karışıktı: sınav 7'de +2,70, sınav 8'de -3,60 puan.
+Haber, akademik, blog, hukuk, teknik ve sosyal türlerinde komut, `--yardimli` verilmezse metni tek bir yalın düzeltme isteğiyle yeniden yazar. Yazım yardımı olmadan yazılmış taslaklarda tam akış bu türlerde yalın düzeltmeden tutarlı biçimde daha doğal çıkmadı. Ortalama doğallık farkı haberde 30 geliştirme görevinde yaklaşık -9 puandı; sınav 7'de akademikte -14,00, hukukta -0,85, teknikte -0,55, sosyalde -0,20 puandı. Blogda sonuçlar karışıktı: sınav 7'de +2,70, sınav 8'de -3,60 puan.
+
+Bu tek istekli yolda anlam denetimi yapılmaz; komut bunu standart hataya yazar. Sonuç taslağın üçte birinden kısaysa komut hata verir. Öbür yolda çıkış kodu 3, "Yazdıktan sonra" bölümünün 3. adımındaki gibidir.
 
 Taslak, isteyene yazılmış bir notla bitiyorsa (kelime sayısı ya da "tarih eklemedim" gibi) komut bu notu düzeltmeden önce ayırır. Not düzeltilmiş metne girmez, değişmeden standart hataya yazılır.
 
-E-posta ve ajan türlerinde düzeltici indirilen insan örneklerine bakar. Komut "örnekleri indirin" uyarısı verirse bir kez `bash <beceri klasörü>/terzi.sh havuz` çalıştır (Vikipedi arşivlerinden, yaklaşık 2 dakika). `KT_GUNDELIK_HAVUZ` ayarlıysa o klasör kullanılır; klasör yoksa uyarı sürer.
+E-posta ve ajan türlerinde, `--yardimli` ile blog ve sosyal türlerinde de düzeltici indirilen insan örneklerine bakar. Komut "örnekleri indirin" uyarısı verirse bir kez `bash <beceri klasörü>/terzi.sh havuz` çalıştır (Vikipedi arşivlerinden, yaklaşık 2 dakika). `KT_GUNDELIK_HAVUZ` ayarlıysa o klasör kullanılır; klasör yoksa uyarı sürer.
 
 Claude aracı yoksa v1.1 düzeltme istemini al ve metnin tamamını bu istemle yeniden yaz. Haber, akademik, blog, hukuk, teknik ve sosyal türlerinde komut yalın düzeltme istemini verir.
 
@@ -72,7 +83,13 @@ Claude aracı yoksa v1.1 düzeltme istemini al ve metnin tamamını bu istemle y
 bash <beceri klasörü>/terzi.sh istem METIN.md --tur TUR --v11
 ```
 
-Sonucu kaynakla karşılaştır. Sayıları, adları, tarihleri, alıntıları, koşulları ve ihtiyat sözlerini koru. Eksilen ya da değişen bilgiyi düzelt. Kaynakta olmayan bilgiyi çıkar.
+Sonucu kaynakla karşılaştır. Şu komut değişen sayı, ad, olumsuzluk, alıntı, kod ve bağlantıları arar:
+
+```sh
+bash <beceri klasörü>/terzi.sh anlam METIN.md DUZELTILMIS.md
+```
+
+Uyarılarının çoğu yanlış alarmdır, bu yüzden her birine metinden bak. Komut neyi denetlemediğini de yazar; temiz sonuç anlamın aynı kaldığını göstermez. Sayıları, adları, tarihleri, alıntıları, koşulları ve ihtiyat sözlerini koru. Eksilen ya da değişen bilgiyi düzelt. Kaynakta olmayan bilgiyi çıkar.
 
 Sonra en sık kaçan üç farka ayrıca bak (geliştirme ölçümünde kalan ağır anlam hatalarının çoğu bunlardı):
 1. Kaynaktaki her istek, talimat ve söz aynı kaldı mı? Koşulsuz bir isteği koşula bağlama ("bildirin" yerine "gerekirse yazın" olmaz).

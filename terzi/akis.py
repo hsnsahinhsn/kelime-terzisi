@@ -4,7 +4,7 @@ import json
 import os
 import random
 import re
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from pathlib import Path
 
 from . import bilgi, denetci, dongu, duzeltici, havuz, yazar_notu
@@ -27,8 +27,14 @@ ANLAM_KIPLERI = ("olgu", "siki", "siki-hedef", "envanter", "tur", "yok")
 YALIN_TURLERI = frozenset({"haber", "akademik", "blog", "hukuk", "teknik", "sosyal"})
 # v2.1 (docs/v2.1-sinav-plani.md bölüm 8): bu türlerde yazım yardımıyla yazılan taslak teslimden önce `duzelt`ten geçer.
 # Kilitli sınav, 80 yeni görev, Claude yazarlar: 52,2; yalnız yazım yardımı 31,0; ham 29,9. Kör denetimde ağır anlam
-# hatası 12, hamda 30. Öbür türlerde bu yol kanıtlanmadı; anlatıda ağır hata hamdan fazla çıktı.
-YAZ_DUZELT_TURLERI = frozenset({"ajan", "ansiklopedik", "eposta", "kurumsal", "rapor"})
+# hatası 12, hamda 30.
+# v2.2 (docs/v2.2-sinav-plani.md bölüm 8): akademik, blog, sosyal ve teknik de eklendi. Kilitli sınav, 64 yeni görev, Claude
+# yazarlar: 53,9; yalnız yazım yardımı 33,3; ham 30,7. Ağır anlam hatası 8, hamda 18; yalnız yazım yardımına karşı 13 / 4.
+# Bu dört tür uzun yola yalnız yazım yardımıyla yazılmış taslakta girer (urun_akisi); yardımsız taslakta uzun yol yalın
+# istemi geçmedi (sınav 7 ile 9). Öbür türlerde bu yol kanıtlanmadı: anlatıda (docs/v2.0-alti-tur-plani.md), haber ve
+# hukukta (docs/v2.2-alti-zayif-tur-plani.md) ağır anlam hatası hamdan fazla çıktı.
+YAZ_DUZELT_TURLERI = frozenset({"ajan", "akademik", "ansiklopedik", "blog", "eposta", "kurumsal", "rapor", "sosyal",
+                                "teknik"})
 URUN_AKISI = dict(okur_kilit=False, son_okur=1, yama_turu=3, okur_yapi=True, yalin_turler=YALIN_TURLERI)
 # Her kip sırayla çalışan denetim ve onarım döngüleridir (bilgi.ISTEMLER anahtarları). hedef: sıkı denetimin
 # kaçırdığı istek ve koşul, kapsam, eklenen ayrıntı farkları (bilgi.hedef_istem).
@@ -40,6 +46,12 @@ GUNDELIK = set(havuz.TURLER)
 PAKET = Path(__file__).resolve().parent
 
 
+def urun_akisi(yardimli=False):
+    """Komut satırının akış ayarları. yardimli: taslak `yazim` yardımıyla yazıldı; yalın yolda yalnız YAZ_DUZELT_TURLERI
+    dışındaki türler (haber, hukuk) kalır."""
+    return dict(URUN_AKISI, yalin_turler=YALIN_TURLERI - YAZ_DUZELT_TURLERI) if yardimli else URUN_AKISI
+
+
 class AkisHatasi(RuntimeError):
     """Düzeltme akışı tamamlanamadı."""
 
@@ -49,6 +61,8 @@ class Sonuc:
     metin: str
     adimlar: list[dict]
     yazar_notu: str = ""
+    # Son denetimden sonra açık kalan ağır anlam bulguları: duzeltmede, kaynakta, oneri ({eski, yeni} ya da None).
+    acik_bulgular: list[dict] = field(default_factory=list)
 
 
 # Taslağın sonundaki yazar notu düzeltmeden önce ayrılır (terzi/yazar_notu.py, inceleme 23.11.2026).
@@ -238,6 +252,11 @@ YAPI_TURLERI = frozenset({"ansiklopedik", "blog"})
 # [-16,28, -0,65] (iki hakem koşusu -9,20 / -8,93), kayıp tek bir aşamada değil (ilk yazım -2,40, okur -1,93, yama
 # döngüsü -4,73); sınav 6'da haber -5,70. Kör anlam denetiminde ağır bulgu ürün 2, yalın 14: yeni ölçüt ağır anlamın
 # yalından fazla olmamasıdır. Bu türlerde düzeltme ölçümdeki yalın istemin aynısıdır (olcum.duzelt.istem, Opus, tek çağrı).
+# Yanıtın bir bölümü eksikse ya da metin yerine açıklama geldiyse yakalansın: 1358 eski yalın düzeltmenin en kısası
+# taslağın %35'iydi, 10'u yarının altındaydı (tekrarı çok taslaklar; okunan örnekte bilgi eksik değildi).
+YALIN_EN_AZ = 1 / 3
+
+
 def yalin_istem(metin, tur):
     """Ölçümdeki yalın "izleri gider" istemi (olcum.duzelt.istem, beceri yok); birim testi ikisinin aynı kaldığını denetler."""
     return (f"Aşağıdaki metin bir yapay zeka tarafından yazıldı. Tür: {tur}.\n"
@@ -346,7 +365,11 @@ def duzelt(metin, tur, yazar, okur, denetci, anlam_model=None, anlam=ANLAM_VARSA
     metin, yazar_notu = yazar_notu_ayir(metin)
     not_adimi = [dict(adim="yazar_notu", ayrildi=yazar_notu)] if yazar_notu else []
     if tur in yalin_turler:
-        return Sonuc(_yaz(yazar, yalin_istem(metin, tur)), not_adimi + [dict(adim="yalin")], yazar_notu)
+        sonuc = _yaz(yazar, yalin_istem(metin, tur))
+        once, sonra = len(metin.split()), len(sonuc.split())
+        if sonra < once * YALIN_EN_AZ:
+            raise AkisHatasi(f"düzeltilmiş metin çok kısa (taslak {once}, sonuç {sonra} kelime); bir bölüm eksik olabilir")
+        return Sonuc(sonuc, not_adimi + [dict(adim="yalin")], yazar_notu)
     orn = duzeltme_ornekleri(metin, tur)
     sonuc = _yaz(yazar, ilk_istem(metin, tur, orn, kilit, tekrar))
     adimlar = not_adimi + [
@@ -398,7 +421,14 @@ def duzelt(metin, tur, yazar, okur, denetci, anlam_model=None, anlam=ANLAM_VARSA
         adimlar.append(dict(adim="anlam", kip=kip, denetimler=denetimler, onarim=onarim))
     for _ in range(son_okur):
         sonuc = okur_adimi(sonuc, son_okur_kaynak, son=True)
-    if yama_turu:
-        sonuc, turlar = dongu.calistir(metin, sonuc, tur, yazar, orn, yama_turu)
-        adimlar.append(dict(adim="yama_dongusu", turlar=turlar))
-    return Sonuc(sonuc, adimlar, yazar_notu)
+    acik = []
+    if yama_turu:  # bütün metni kaynağa karşı yeniden denetler; yukarıdaki anlam adımından kalan sorun da burada görülür
+        try:
+            sonuc, turlar = dongu.calistir(metin, sonuc, tur, yazar, orn, yama_turu)
+            adimlar.append(dict(adim="yama_dongusu", turlar=turlar))
+            acik, kayit = dongu.acik_bulgular(metin, sonuc, tur, yazar, orn, turlar)
+        except (dongu.DonguHatasi, ValueError) as e:
+            raise AkisHatasi(f"son anlam denetimi tamamlanamadı: {e}") from e
+        if kayit:
+            adimlar.append(dict(adim="son_denetim", **kayit))
+    return Sonuc(sonuc, adimlar, yazar_notu, acik)

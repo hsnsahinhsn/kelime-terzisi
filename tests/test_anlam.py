@@ -1,7 +1,7 @@
-import json, subprocess, sys, tempfile, unittest
+import json, subprocess, sys, tempfile, time, unittest
 from pathlib import Path
 
-from terzi.anlam import Fark, karsilastir
+from terzi.anlam import DENETLENMEYEN, Fark, karsilastir
 
 class AnlamTest(unittest.TestCase):
     def farklar(self, tur, kaynak, sonuc):
@@ -85,8 +85,59 @@ class AnlamTest(unittest.TestCase):
         self.assertEqual(self.farklar("alinti", '«Aynen.»', '“Aynen.”'), [])
 
     def test_kod_ve_url(self):
-        self.assertEqual(karsilastir('Sonuç ``"TBMM 5" `x` olamaz`` ve [rapor](https://örnek.test/2026).',
-                                     'Sonuç `6 arttı` ve [rapor](https://örnek.test/2027).'), [])
+        kaynak = 'Sonuç ``"TBMM 5" `x` olamaz`` ve [rapor](https://örnek.test/2026).'
+        self.assertEqual(karsilastir(kaynak, kaynak), [])
+        farklar = karsilastir(kaynak, 'Sonuç `6 arttı` ve [rapor](https://örnek.test/2027).')
+        self.assertEqual([(f.tur, f.duzey, f.kaynakta, f.sonucta) for f in farklar], [
+            ("kod", "guclu", '"TBMM 5" `x` olamaz', ""), ("kod", "guclu", "", "6 arttı"),
+            ("baglanti", "guclu", "https://örnek.test/2026", ""), ("baglanti", "guclu", "", "https://örnek.test/2027")])
+
+    def test_kod_blogu_ve_surum(self):
+        kaynak = "Kurun:\n\n```sh\npip install araç==1.2\n\naraç --dene\n```\n\nSonra `araç` deyin (www.ornek.test/a)."
+        self.assertEqual(karsilastir(kaynak, kaynak.replace("\n", "\r\n")), [])
+        self.assertEqual(self.degerler("kod", kaynak, kaynak.replace("1.2", "1.9")),
+                         [("pip install araç==1.2\n\naraç --dene", ""), ("", "pip install araç==1.9\n\naraç --dene")])
+        self.assertEqual(self.degerler("kod", kaynak, kaynak.replace("--dene", "--sil"))[1][1], "pip install araç==1.2\n\naraç --sil")
+        self.assertEqual(self.degerler("kod", kaynak, kaynak.replace("Sonra `araç` deyin", "Sonra çalıştırın")), [("araç", "")])
+        self.assertEqual(self.degerler("baglanti", kaynak, kaynak.replace("/a)", "/b)")),
+                         [("www.ornek.test/a", ""), ("", "www.ornek.test/b")])
+
+    def test_kapanmayan_blok_girinti_ve_baglanti_noktalamasi(self):
+        self.assertEqual(self.degerler("kod", "~~~sh\nrun --keep", "~~~sh\nrun --drop"), [("run --keep", ""), ("", "run --drop")])
+        python = "```py\nif a:\n    b()\nc()\n```"
+        self.assertEqual(len(self.farklar("kod", python, python.replace("    b()", "b()"))), 2)
+        madde = "- Adım:\n\n" + "\n".join("  " + s for s in python.split("\n"))  # blok listeye alınınca birlikte kayar
+        self.assertEqual(self.farklar("kod", python, madde), [])
+        self.assertEqual(self.degerler("baglanti", "[x](https://a.test/p!)", "[x](https://a.test/p)"),
+                         [("https://a.test/p!", ""), ("", "https://a.test/p")])
+        self.assertEqual(self.farklar("baglanti", "Bakın: https://a.test/p!", "https://a.test/p adresine bakın."), [])
+
+    def test_kodda_bosluk_alinti_derinligi_ve_bosluklu_baglanti(self):
+        kabuk = "```sh\nrm a \\\n  b\n```"
+        self.assertEqual(len(self.farklar("kod", kabuk, kabuk.replace("\\\n", "\\ \n"))), 2)
+        ic_ice = "~~~\n> ~~~\nkeep\n~~~"
+        self.assertEqual(len(self.farklar("kod", ic_ice, ic_ice.replace("keep", "drop"))), 2)
+        alinti = "> ```\n> run 1\n> ```\nSon söz 5."
+        self.assertEqual(len(self.farklar("kod", alinti, alinti.replace("run 1", "run 2"))), 2)
+        self.assertEqual(self.degerler("sayi", alinti.replace("> ```\nSon", "Son"), alinti.replace("> ```\nSon", "Son").replace("5", "6")),
+                         [("5", ""), ("", "6")])  # alıntı bitince kapanmamış blok da biter
+        for bosluk in (" ", "\n" + " " * 12):
+            self.assertEqual(len(self.farklar("baglanti", f"[x]({bosluk}https://a.test/p!)", f"[x]({bosluk}https://a.test/p)")), 2)
+
+    def test_cok_sayida_kapanmayan_cit_hizli(self):
+        bas = time.monotonic()
+        karsilastir("```a\nmetin\n" * 20000, "metin")
+        self.assertLess(time.monotonic() - bas, 5)
+
+    def test_cumle_basindaki_ad(self):
+        # Cümle başındaki sözcük, metinlerin başka bir yerinde ad olarak geçiyorsa addır.
+        self.assertEqual(self.degerler("ad", "Ayşe aradı. Sonra Ece geldi.", "Sonra Ayşe geldi."), [("ece", "")])
+        self.assertEqual(self.farklar("ad", "Dün Ayşe aradı.", "Ayşe dün aradı."), [])
+        self.assertEqual(self.farklar("ad", "Toplantı bitti.", "Görüşme bitti."), [])
+        ikisi = "Dün Ayşe ve Ece geldi. "
+        self.assertEqual([(f.duzey, f.kaynakta, f.sonucta) for f in self.farklar("ad_kaymasi", ikisi + "Ayşe aradı.", ikisi + "Ece aradı.")],
+                         [("zayif", "ayşe", "ece")])
+        self.assertEqual(self.farklar("ad_kaymasi", ikisi + "Ayşe aradı.", ikisi + "Sonra aradı."), [])
 
     def test_rakamla_basamak(self):
         self.assertEqual(self.degerler("sayi", "2 milyon 3 bin lira", "3 milyon 2 bin lira"), [("2003000", ""), ("", "3002000")])
@@ -142,11 +193,11 @@ class AnlamTest(unittest.TestCase):
             komut = [sys.executable, "-m", "terzi.anlam", str(kaynak), str(sonuc)]
             sonuc.write_text("olur", encoding="utf-8")
             c = subprocess.run(komut, capture_output=True, text=True)
-            self.assertEqual((c.returncode, len(c.stdout.splitlines()), c.stderr), (0, 1, ""))
+            self.assertEqual((c.returncode, len(c.stdout.splitlines()), c.stderr), (0, 1, DENETLENMEYEN + "\n"))
             self.assertIn("zayif ihtiyat", c.stdout)
             sonuc.write_text("olur ve 5", encoding="utf-8")
             c = subprocess.run(komut + ["--json"], capture_output=True, text=True)
-            self.assertEqual((c.returncode, c.stderr), (1, ""))
+            self.assertEqual((c.returncode, c.stderr), (1, DENETLENMEYEN + "\n"))
             self.assertEqual([Fark(**f) for f in json.loads(c.stdout)], karsilastir("olabilir", "olur ve 5"))
 
 

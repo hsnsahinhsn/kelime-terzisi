@@ -121,6 +121,12 @@ def json_liste(ham, anahtar):
     return d[anahtar]
 
 
+def gerekceli(atla):
+    """Yamacının gerekçe yazarak atladığı bulguların numaraları."""
+    return {a["sorun"] for a in atla or () if isinstance(a, dict) and type(a.get("sorun")) is int
+            and isinstance(a.get("neden"), str) and a["neden"].strip()}
+
+
 def yama_iste(cagir, istem, n):
     """Yamacı yanıtı: geçerli numaralı yamalar ve atlamalar. Her bulgu ya yamalı ya gerekçeyle atlanmış olmalı; değilse
     bir kez yinelenir, ikinci yanıt yine eksikse eksik bulgular kayda yazılır (Codex incelemesi, 22.11.2026; geliştirme
@@ -139,9 +145,7 @@ def yama_iste(cagir, istem, n):
             atla = []
         gecerli = [y for y in yamalar if isinstance(y, dict) and type(y.get("sorun")) is int and 1 <= y["sorun"] <= n
                    and isinstance(y.get("eski"), str) and isinstance(y.get("yeni"), str)]
-        atlanan = {a["sorun"] for a in atla if isinstance(a, dict) and type(a.get("sorun")) is int
-                   and isinstance(a.get("neden"), str) and a["neden"].strip()}
-        eksik = [s for s in range(1, n + 1) if s not in {y["sorun"] for y in gecerli} | atlanan]
+        eksik = [s for s in range(1, n + 1) if s not in {y["sorun"] for y in gecerli} | gerekceli(atla)]
         if not eksik or deneme == 1:
             return gecerli, atla, dict(gecersiz=len(yamalar) - len(gecerli), eksik=eksik)
 
@@ -195,5 +199,53 @@ def calistir(kaynak, metin, tur, cagir, orn, tur_sayisi=TUR_SAYISI):
                 raise DonguHatasi(f"yamalı metin çok kısa ({len(metin.split())} kelime)")
         kayitlar.append(dict(tur=tur_no, bulgular=[list(b) for b in tum], agir=len(agir), yamalar=yamalar,
                              uygulanan=len(uygulanan), atlanan=atlanan, atla_gerekce=atla,
+                             onarilan=sorted({y["sorun"] for y in uygulanan}),
                              **({} if not hesap or not (hesap["gecersiz"] or hesap["eksik"]) else dict(hesap=hesap))))
     return metin, kayitlar
+
+
+
+def _acik(tum, yamalar, atla, onarilan=()):
+    """Ağır bulgulardan ne onarılmış ne gerekçeyle atlanmış olanlar. Metni değiştirmeyen yama ("10" yerine "10")
+    yama sayılmaz; hem atlanan hem gerçekten yamalanan bulgu açıktır."""
+    oneriler = {}
+    for y in yamalar:
+        if y["eski"] != y["yeni"]:
+            oneriler.setdefault(y["sorun"], dict(eski=y["eski"], yeni=y["yeni"]))
+    kapali = gerekceli(atla) - oneriler.keys() | set(onarilan)
+    agir = [(ed, sr) for a, ed, sr in tum if a == "MAJOR"]
+    return [dict(duzeltmede=ed, kaynakta=sr, oneri=oneriler.get(n)) for n, (ed, sr) in enumerate(agir, 1) if n not in kapali]
+
+
+def _gecer(soz, metin):
+    """Söz metinde bütün sözcükleriyle geçiyor mu ("30", "300" içinde geçmez)."""
+    return bool(re.search(rf"(?<!\w){re.escape(soz)}(?!\w)", metin))
+
+
+def _ayni_bulgu(b, ed, sr):
+    """Eski turun bulgusu ile yeni denetimin bulgusu aynı yeri mi anlatıyor: iki alıntı da örtüşmeli."""
+    return all(_gecer(x, y) or _gecer(y, x) for x, y in ((b["duzeltmede"], ed), (b["kaynakta"], sr)))
+
+
+def acik_bulgular(kaynak, metin, tur, cagir, orn, kayitlar):
+    """Döngü bitince metinde açık kalan ağır bulgular; metni değiştirmez, yalnız bildirir.
+
+    calistir son turda yama uyguladıysa o metin henüz denetlenmemiştir: burada bir kez daha denetlenir. Son turda
+    onarılamayan bulgu, sözü metinde duruyorsa bu denetim onu anmasa da açık kalır; söz başka bir yerde geçiyor olsa bile
+    ("30", "300MB" içinde), çünkü fazladan bir uyarı gizli kalan bir hatadan iyidir. Yamacının gerekçeyle atladığı bulgu
+    kapalıdır (YAMA istemi). Dönüş: (açık bulgular, son denetimin kaydı; denetim gerekmediyse None)."""
+    son = kayitlar[-1]
+    acik = _acik(son["bulgular"], son["yamalar"], son["atla_gerekce"], son["onarilan"])
+    if not son["uygulanan"]:
+        return acik, None
+    tum = denetle(cagir, kaynak, metin)
+    agir = [(ed, sr) for a, ed, sr in tum if a == "MAJOR"]
+    yamalar, atla = [], None
+    if agir:
+        try:
+            yamalar, atla, _ = yama_iste(cagir, yama_istemi(tur, agir, orn, kaynak, metin), len(agir))
+        except ValueError:  # tartılamayan bulgu kapalı sayılmaz
+            pass
+    kalan = [b for b in acik if b["duzeltmede"] in metin and not any(_ayni_bulgu(b, *x) for x in agir)]
+    return _acik(tum, yamalar, atla) + kalan, dict(bulgular=[list(b) for b in tum], agir=len(agir), yamalar=yamalar,
+                                                   atla_gerekce=atla)

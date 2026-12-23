@@ -87,6 +87,87 @@ class DonguTest(unittest.TestCase):
 
 
 class AkisDonguTest(unittest.TestCase):
+    BULGU = "ERR MAJOR | salı üçte | salı günü saat üçte\nERR MAJOR | yazsın | bize yazsın\nERR MINOR | x | y"
+
+    def acik(self, *yanitlar, tur_sayisi=1):
+        """Döngüyü ve ardından açık bulgu denetimini çalıştırır: (metin, açıklar, son denetim kaydı, çağrı sayısı)."""
+        cagir = Mock(side_effect=yanitlar)
+        metin, turlar = dongu.calistir(KAYNAK, METIN, "eposta", cagir, [], tur_sayisi=tur_sayisi)
+        return metin, *dongu.acik_bulgular(KAYNAK, metin, "eposta", cagir, [], turlar), cagir.call_count
+
+    def test_acik_bulgu_yoksa_ek_cagri_yok(self):
+        self.assertEqual(self.acik("NONE"), (METIN, [], None, 1))
+        self.assertEqual(self.acik(self.BULGU, yama(atla=(1, 2)))[1:], ([], None, 2))  # gerekçeyle atlanan kapalıdır
+
+    def test_son_turda_yanitsiz_ve_uygulanamayan_bulgu_aciktir(self):
+        yanit = yama((1, "metinde olmayan söz", "salı günü saat üçte"))
+        metin, acik, kayit, _ = self.acik(self.BULGU, yanit, yanit)
+        self.assertEqual((metin, kayit), (METIN, None))
+        self.assertEqual(acik, [
+            dict(duzeltmede="salı üçte", kaynakta="salı günü saat üçte",
+                 oneri=dict(eski="metinde olmayan söz", yeni="salı günü saat üçte")),
+            dict(duzeltmede="yazsın", kaynakta="bize yazsın", oneri=None)])
+
+    def test_son_turun_yamasi_yeniden_denetlenir_metin_degismez(self):
+        ilk = (self.BULGU, yama((1, "salı üçte", "salı günü saat üçte"), atla=(2,)))
+        yamali = "Toplantı salı günü saat üçte. Gelemeyen yazsın.\n"
+        metin, acik, kayit, cagri = self.acik(*ilk, "NONE")
+        self.assertEqual((metin, acik, kayit["agir"], cagri), (yamali, [], 0, 3))
+        kalan = "ERR MAJOR | Gelemeyen yazsın | Gelemeyen bize yazsın"
+        metin, acik, kayit, cagri = self.acik(*ilk, kalan, yama((1, "yazsın", "bize yazsın")))
+        self.assertEqual((metin, kayit["agir"], cagri), (yamali, 1, 4))  # öneri metne işlenmez, yalnız bildirilir
+        self.assertEqual(acik, [dict(duzeltmede="Gelemeyen yazsın", kaynakta="Gelemeyen bize yazsın",
+                                     oneri=dict(eski="yazsın", yeni="bize yazsın"))])
+        self.assertEqual(self.acik(*ilk, kalan, yama(atla=(1,)))[1], [])
+        self.assertEqual(self.acik(*ilk, kalan, "bozuk", "yine bozuk")[1],
+                         [dict(duzeltmede="Gelemeyen yazsın", kaynakta="Gelemeyen bize yazsın", oneri=None)])
+
+    def test_son_turda_onarilamayan_bulgu_yeni_denetimde_anilmasa_da_aciktir(self):
+        yanit = yama((1, "salı üçte", "salı günü saat üçte"), (2, "olmayan söz", "bize yazsın"))
+        oneri = dict(eski="olmayan söz", yeni="bize yazsın")
+        self.assertEqual(self.acik(self.BULGU, yanit, "NONE")[1],
+                         [dict(duzeltmede="yazsın", kaynakta="bize yazsın", oneri=oneri)])
+        # yeni denetim aynı sözü anıp yamacı gerekçeyle atladıysa kapanır; iki kez de yazılmaz
+        kalan = "ERR MAJOR | Gelemeyen yazsın | Gelemeyen bize yazsın"
+        self.assertEqual(self.acik(self.BULGU, yanit, kalan, yama(atla=(1,)))[1], [])
+        self.assertEqual(len(self.acik(self.BULGU, yanit, kalan, yama((1, "yazsın", "bize yazsın")))[1]), 1)
+        # sözü öbür yamayla metinden çıkan bulgu için son denetim yeter
+        ortusen = yama((1, "salı üçte. Gelemeyen yazsın", "salı günü saat üçte. Gelemeyen haber versin"), (2, "Gelemeyen yazsın", "x"))
+        self.assertEqual(self.acik(self.BULGU, ortusen, "NONE")[1], [])
+
+    def test_acik_bulgu_sozu_baska_sozun_parcasi_sayilmaz(self):
+        kaynak, metin = "A 12. B 32. C 300.", "A 10. B 30. C 300.\n"
+        tur = lambda onarilan: [dict(bulgular=[["MAJOR", "10", "12"], ["MAJOR", "30", "32"]], atla_gerekce=[],
+                                     yamalar=[dict(sorun=1, eski="A 10", yeni="A 12"), dict(sorun=2, eski="0", yeni="2")],
+                                     onarilan=onarilan, uygulanan=1)]
+        cagir = Mock(side_effect=["ERR MAJOR | 300 | 300", yama(atla=(1,))])
+        acik, _ = dongu.acik_bulgular(kaynak, metin.replace("A 10", "A 12"), "rapor", cagir, [], tur([1]))
+        self.assertEqual([b["duzeltmede"] for b in acik], ["30"])  # "300" hakkındaki atlama "30"u kapatmaz
+        for metin, beklenen in (("A 12. B 30MB. C 300.", ["30"]), ("A 12. B 32. C 400.", [])):  # emin değilse uyarır
+            acik, _ = dongu.acik_bulgular(kaynak, metin, "rapor", Mock(return_value="NONE"), [], tur([1]))
+            self.assertEqual([b["duzeltmede"] for b in acik], beklenen)
+
+    def test_degisiklik_getirmeyen_yama_gerekceli_atlamayi_acmaz(self):
+        bos = yama((1, "salı üçte", "salı üçte"), (2, "yazsın", "yazsın"), atla=(1,))
+        self.assertEqual(self.acik(self.BULGU, bos)[1], [dict(duzeltmede="yazsın", kaynakta="bize yazsın", oneri=None)])
+
+    def test_akis_acik_bulguyu_dondurur_ve_dongu_hatasini_cevirir(self):
+        self.enterContext(patch.object(akis, "ornekler", return_value=[]))
+        okur = Mock(return_value=json.dumps(dict(insan_olasilik=80, dogal=5, yapay=[], gerekce="g")))
+
+        def calis(*yanitlar):
+            return akis.duzelt(KAYNAK, "eposta", Mock(side_effect=[METIN, *yanitlar]), okur, Mock(return_value=TEMIZ),
+                               anlam="yok", yama_turu=1)
+        ilk = (self.BULGU, yama((1, "salı üçte", "salı günü saat üçte"), atla=(2,)))
+        sonuc = calis(*ilk, "ERR MAJOR | yazsın | bize yazsın", yama((1, "yazsın", "bize yazsın")))
+        self.assertEqual(sonuc.metin, "Toplantı salı günü saat üçte. Gelemeyen yazsın.\n")
+        self.assertEqual([b["kaynakta"] for b in sonuc.acik_bulgular], ["bize yazsın"])
+        self.assertEqual([a["adim"] for a in sonuc.adimlar[-2:]], ["yama_dongusu", "son_denetim"])
+        self.assertEqual(calis("NONE").acik_bulgular, [])
+        for bozuk in (("Sorun yok.", "Sorun yok."), (self.BULGU, "bozuk", "bozuk"), (*ilk, "Sorun yok.", "Sorun yok.")):
+            with self.assertRaisesRegex(akis.AkisHatasi, "son anlam denetimi tamamlanamadı"):
+                calis(*bozuk)
+
     def test_son_okur_ve_yama_dongusu_sirasi(self):
         self.enterContext(patch.object(akis, "ornekler", return_value=["Bir insan örneği."]))
         yazar, okur, denetci = Mock(), Mock(), Mock()

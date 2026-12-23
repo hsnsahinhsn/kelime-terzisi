@@ -12,6 +12,7 @@ from unittest.mock import Mock, call, patch
 from terzi import akis, bilgi, duzeltici, model
 from terzi.__main__ import main
 from terzi.denetci import denetle
+from terzi.kural import TURLER
 
 KAYNAK = "Toplantı salı günü saat üçte başlayacak."
 TUR = "teknik"
@@ -443,6 +444,36 @@ class KomutTest(unittest.TestCase):
                          ("claude-opus-5-6", "claude-sonnet-5-6", "xhigh"))
         self.assertEqual([x["kip"] for x in sonuc["adimlar"][-2:]], list(akis.ANLAM_DONGULERI[akis.ANLAM_VARSAYILAN]))
 
+    def test_duzelt_acik_bulguda_metni_yazar_ve_3_ile_biter(self):
+        acik = [dict(duzeltmede="gelebilirsiniz", kaynakta="gelin", oneri=dict(eski="gelebilirsiniz", yeni="gelin")),
+                dict(duzeltmede="üçte", kaynakta="salı üçte", oneri=None)]
+        for secenek in ((), ("--json",)):
+            with self.subTest(secenek=secenek), patch.object(model, "claude"), patch("sys.stdin", io.StringIO(KAYNAK)), \
+                    patch.object(akis, "duzelt", return_value=akis.Sonuc("Metin.", [], acik_bulgular=acik)), \
+                    redirect_stdout(io.StringIO()) as cikti, redirect_stderr(io.StringIO()) as hata:
+                self.assertEqual(main(["duzelt", "-", "--tur", "rapor", *secenek]), 3)
+            if secenek:
+                self.assertEqual(json.loads(cikti.getvalue())["acik_bulgular"], acik)
+            else:
+                self.assertEqual(cikti.getvalue(), "Metin.\n")
+            self.assertIn("2 yerde anlam taslaktan farklı olabilir", hata.getvalue())
+            self.assertIn("1. Düzeltilmiş metinde: «gelebilirsiniz». Taslakta: «gelin». Öneri: «gelebilirsiniz» yerine "
+                          "«gelin».\n2. Düzeltilmiş metinde: «üçte». Taslakta: «salı üçte».\n", hata.getvalue())
+
+    def test_yalin_yolda_denetim_yok_uyarisi_ve_uzunluk_siniri(self):
+        taslak = "Toplantı salı günü saat üçte başlayacak, katılamayan önceden bize yazsın lütfen."  # 11 kelime
+        for yanit, kod in (("Toplantı salı üçte.", 1), ("Toplantı salı üçte, gelemeyen yazsın.", 0)):
+            with self.subTest(yanit=yanit), patch.object(model, "claude", return_value=Mock(return_value=yanit)), \
+                    patch("sys.stdin", io.StringIO(taslak)), redirect_stdout(io.StringIO()) as cikti, \
+                    redirect_stderr(io.StringIO()) as hata, patch.dict("os.environ", KT_KOMUT="bash /a/terzi.sh"):
+                self.assertEqual(main(["duzelt", "-", "--tur", "hukuk"]), kod)
+            self.assertEqual(cikti.getvalue(), "" if kod else yanit + "\n")
+            if kod:
+                self.assertIn("çok kısa (taslak 11, sonuç 3 kelime)", hata.getvalue())
+            else:
+                self.assertIn("hukuk türünde bu yolda anlam denetimi yapılmadı", hata.getvalue())
+                self.assertIn("bash /a/terzi.sh anlam TASLAK.md SONUC.md", hata.getvalue())
+
     def test_istem_v11_ilk_istemle_ayni(self):
         orn, tur = ["Bir insan örneği."], "eposta"  # eposta tam akıştan ve örneklerden geçer (TUR yalın türdür)
         with patch.object(akis, "ornekler", return_value=orn), patch.object(model, "claude") as fabrika:
@@ -461,6 +492,51 @@ class KomutTest(unittest.TestCase):
             main(["duzelt", "-", "--tur", TUR])
         self.assertEqual({k: dz.call_args.kwargs[k] for k in akis.URUN_AKISI}, akis.URUN_AKISI)
         self.assertEqual(dz.call_args.kwargs["anlam"], akis.ANLAM_VARSAYILAN)
+
+    def test_yardimli_yalniz_dort_yalin_turu_uzun_yola_alir(self):
+        dort = {"akademik", "blog", "sosyal", "teknik"}
+        self.assertEqual(akis.urun_akisi(), akis.URUN_AKISI)
+        self.assertEqual(akis.urun_akisi(True), dict(akis.URUN_AKISI, yalin_turler=akis.YALIN_TURLERI - dort))
+        for tur in sorted(TURLER):
+            for secenek, uzun in (((), tur not in akis.YALIN_TURLERI),
+                                  (("--yardimli",), tur not in akis.YALIN_TURLERI or tur in dort)):
+                with self.subTest(tur=tur, secenek=secenek), patch.object(model, "claude"), \
+                        patch.object(akis, "_yaz", side_effect=RuntimeError("dur")) as yaz, \
+                        patch.object(akis, "ornekler", return_value=["Bir insan örneği."]), \
+                        patch.object(akis, "gundelik_havuz", return_value=Path("havuz")), \
+                        patch("sys.stdin", io.StringIO(KAYNAK)), self.assertRaises(RuntimeError):
+                    main(["duzelt", "-", "--tur", tur, *secenek])
+                beklenen = (akis.ilk_istem(KAYNAK, tur, [] if tur in akis.YALNIZ_YAZIM else ["Bir insan örneği."])
+                            if uzun else akis.yalin_istem(KAYNAK, tur))
+                self.assertEqual(yaz.call_args.args[1], beklenen)
+
+    def test_yardimli_uzun_yolun_butun_adimlarini_calistirir(self):
+        """Sınavda ölçülen uzun yol: iki okur turu, iki anlam denetimi ve üç turluk son onarım, doğru modellerle."""
+        for tur in ("akademik", "blog", "sosyal", "teknik"):
+            opus = Mock(side_effect=[KAYNAK, KAYNAK, TEMIZ, TEMIZ, KAYNAK, "NONE", "NONE", "NONE"])
+            sonnet = Mock(side_effect=[TEMIZ, okur_yaniti(["üçte"]), TEMIZ, okur_yaniti(["salı"]), TEMIZ])
+            with self.subTest(tur=tur), patch.object(akis, "ornekler", return_value=["Bir insan örneği."]), \
+                    patch.object(akis, "gundelik_havuz", return_value=Path("havuz")), \
+                    patch.object(model, "claude", side_effect=[opus, sonnet]) as fabrika:
+                sonuc = json.loads(self.calis("duzelt", "-", "--tur", tur, "--yardimli", "--json"))
+                self.assertEqual(fabrika.call_args_list, [call(model.OPUS), call(model.SONNET)])
+                self.assertEqual((opus.call_count, sonnet.call_count), (8, 5))
+                adimlar = sonuc["adimlar"]
+                self.assertEqual([a["adim"] for a in adimlar], ["ilk_yazim", "bilgi", "okur", "bilgi", "anlam", "anlam",
+                                                                "okur", "bilgi", "yama_dongusu"])
+                self.assertEqual([a["kip"] for a in adimlar[4:6]], ["siki", "hedef"])
+                self.assertTrue(adimlar[6]["son"])
+                self.assertEqual([a.get("yapi", False) for a in (adimlar[2], adimlar[6])], [tur == "blog"] * 2)
+                self.assertEqual([t["tur"] for t in adimlar[8]["turlar"]], [1, 2, 3])
+                self.assertEqual(sonuc["modeller"], dict(yazar=model.OPUS, okur=model.SONNET, denetci=model.SONNET))
+
+    def test_yardimli_gundelik_turde_havuz_uyarisi_verir(self):
+        for tur, uyari in (("sosyal", True), ("blog", True), ("teknik", False), ("haber", False)):
+            with self.subTest(tur=tur), patch.object(model, "claude"), \
+                    patch.object(akis, "duzelt", return_value=akis.Sonuc("Metin.", [])), \
+                    patch.object(akis, "gundelik_havuz", return_value=None), redirect_stderr(io.StringIO()) as hata:
+                self.calis("duzelt", "-", "--tur", tur, "--yardimli")
+            self.assertEqual("havuz" in hata.getvalue(), uyari)
 
     def test_istem_v11_yalin_turde_yalin_istem(self):
         for tur in sorted(akis.YALIN_TURLERI):
@@ -483,7 +559,8 @@ class KomutTest(unittest.TestCase):
         # yalın istemin ölçümdeki istemle aynılığı geliştirme deposunda ayrıca denetlenir
         yanit = json.dumps(dict(type="result", subtype="success", is_error=False, stop_reason="end_turn",
                                 result="Düzeltilmiş haber."))
-        with patch.object(model.subprocess, "run", return_value=SimpleNamespace(returncode=0, stdout=yanit, stderr="")) as run:
+        with patch.object(model.subprocess, "run", return_value=SimpleNamespace(returncode=0, stdout=yanit, stderr="")) as run, \
+                redirect_stderr(io.StringIO()):
             sonuc = json.loads(self.calis("duzelt", "-", "--tur", "haber", "--json"))
         self.assertEqual(run.call_count, 1)
         komut, istem = run.call_args.args[0], run.call_args.kwargs["input"]
@@ -614,7 +691,7 @@ class YazarNotuTest(unittest.TestCase):
         self.assertFalse(any("128 kelime" in istem for istem in cagri))
 
     def test_yalin_turde_not_ayrilir_ve_modele_gitmez(self):
-        yazar = Mock(return_value="Düzeltilmiş.")
+        yazar = Mock(return_value="Düzeltilmiş kısa haber.")
         not_ = "Metin yaklaşık 128 kelime."
         sonuc = akis.duzelt(f"{self.GOVDE}\n\n---\n{not_}", "haber", yazar, Mock(), Mock(),
                             yalin_turler=frozenset({"haber"}))
@@ -628,7 +705,7 @@ class YazarNotuTest(unittest.TestCase):
                       (temiz if "KAYNAK" in istem or "DÜZELT" in istem.upper() else self.GOVDE))
         not_ = "Metin yaklaşık 128 kelime."
         with patch.object(akis, "ornekler", return_value=[]), patch.object(akis, "_denetle", wraps=akis._denetle) as den, \
-                patch.object(akis.dongu, "calistir", return_value=(self.GOVDE, [])) as dongu:
+                patch.object(akis.dongu, "calistir", return_value=(self.GOVDE, [dict(bulgular=[], yamalar=[], atla_gerekce=None, onarilan=[], uygulanan=0)])) as dongu:
             sonuc = akis.duzelt(f"{self.GOVDE}\n\n---\n\n{not_}", "eposta", model_, model_, model_, yama_turu=1)
         self.assertEqual(sonuc.yazar_notu, not_)
         self.assertTrue(den.call_args_list)

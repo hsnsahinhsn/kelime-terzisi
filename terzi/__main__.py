@@ -1,6 +1,7 @@
 """Komut satırı: python3 -m terzi denetle|duzelt|yazim|anlam|istem|havuz|kart|kurallar (ayrıntı: python3 -m terzi -h)."""
 import argparse
 import json
+import os
 import sys
 from dataclasses import asdict
 from pathlib import Path
@@ -20,6 +21,20 @@ def _havuz_uyar(tur):
         print("Gündelik örnekleri indirmek için `python3 -m terzi havuz` komutunu çalıştırın.", file=sys.stderr)
 
 
+# duzelt: metin yazıldı ama son anlam denetiminde ağır bulgu açık kaldı (0 temiz, 1 hata, 2 yanlış kullanım).
+ACIK_BULGU = 3
+
+
+def _acik_bulgu_metni(acik):
+    satir = [f"terzi: düzeltilmiş metin yazıldı, ama {len(acik)} yerde anlam taslaktan farklı olabilir. Teslimden önce "
+             "yalnız bu yerleri taslakla karşılaştırıp elle düzeltin:"]
+    for n, b in enumerate(acik, 1):
+        oneri = b["oneri"]
+        satir.append(f"{n}. Düzeltilmiş metinde: «{b['duzeltmede']}». Taslakta: «{b['kaynakta']}»."
+                     + (f" Öneri: «{oneri['eski']}» yerine «{oneri['yeni']}»." if oneri else ""))
+    return "\n".join(satir)
+
+
 def main(argv=None):
     p = argparse.ArgumentParser(prog="terzi", description="Kelime Terzisi: Türkçe metinde yapay zekâ izi denetçisi.")
     p.add_argument("--surum", action="version", version=SURUM)
@@ -32,11 +47,15 @@ def main(argv=None):
     d.add_argument("--yalniz", default="", help="düzeyler, virgülle: guclu,orta")
     d.add_argument("--kapat", default="", help="kapatılacak kural kimlikleri, virgülle")
     d.add_argument("--yol", default="karma", choices=["dar", "zeyrek", "karma"])
-    dz = alt.add_parser("duzelt", help="Claude ile metni düzelt (uzun yolda bilgi de denetlenir; haber, akademik, blog, hukuk, teknik ve sosyalde tek yalın istem)")
+    dz = alt.add_parser("duzelt", help="Claude ile metni düzelt (uzun yolda bilgi de denetlenir; haber, akademik, blog, hukuk, teknik ve sosyalde tek yalın istem, --yardimli ile yalnız haber ve hukukta)")
+    dz.epilog = ("Çıkış kodu: 0 metin hazır; 1 hata, metin yazılmadı; 3 metin yazıldı ama son anlam denetiminde açık kalan "
+                 "yerler var, bunlar standart hataya yazılır.")
     dz.add_argument("metin", help="dosya yolu ya da - (standart girdi)")
     dz.add_argument("--tur", required=True, choices=sorted(TURLER))
     dz.add_argument("--anlam", default=akis.ANLAM_VARSAYILAN, choices=akis.ANLAM_KIPLERI,
-                    help="uzun yolun anlam denetimi; yalın yol türlerinde çalışmaz")
+                    help="uzun yolun anlam denetimi; yalın yolda çalışmaz")
+    dz.add_argument("--yardimli", action="store_true",
+                    help="taslak `yazim` yardımıyla yazıldı: akademik, blog, sosyal ve teknik de uzun yoldan geçer; öbür türlerde bir şey değişmez")
     dz.add_argument("--json", action="store_true")
     yz = alt.add_parser("yazim", help="yazmadan önce oku: türün insan yazısı örnekleri ve uydurma yasağı")
     yz.add_argument("--tur", required=True, choices=sorted(TURLER))
@@ -73,7 +92,8 @@ def main(argv=None):
             print(f"terzi: {a.tur} örnekleri yok; `python3 -m terzi havuz` komutunu çalıştırın.", file=sys.stderr)
         else:
             print(f"terzi: {a.tur} türünde insan örneği yok; metni örneksiz yaz.", file=sys.stderr)
-        if adim := teslim_adimi(a.tur):
+        # akademik, blog, sosyal ve teknikte uzun yol yalnız örneklerle yazılmış taslakta kanıtlandı
+        if (metin or a.tur not in akis.YALIN_TURLERI) and (adim := teslim_adimi(a.tur)):
             print(adim, file=sys.stderr)
         return 0
     if a.komut == "kart":
@@ -110,11 +130,12 @@ def main(argv=None):
             print(istem(metin, a.tur, denetle(metin, a.tur)))
         return 0
     if a.komut == "duzelt":
-        if a.tur not in akis.URUN_AKISI.get("yalin_turler", ()):  # yalın türde örnek kullanılmaz
+        ayar = akis.urun_akisi(a.yardimli)
+        if a.tur not in ayar.get("yalin_turler", ()):  # yalın yolda örnek kullanılmaz
             _havuz_uyar(a.tur)
         try:
             yazar, sonnet = model.claude(model.OPUS), model.claude(model.SONNET)
-            sonuc = akis.duzelt(_oku(a.metin), a.tur, yazar, sonnet, sonnet, anlam=a.anlam, **akis.URUN_AKISI)
+            sonuc = akis.duzelt(_oku(a.metin), a.tur, yazar, sonnet, sonnet, anlam=a.anlam, **ayar)
         except (OSError, TimeoutExpired, akis.AkisHatasi, model.ModelHatasi) as e:
             print(f"terzi: {e}", file=sys.stderr)
             return 1
@@ -125,6 +146,13 @@ def main(argv=None):
         if sonuc.yazar_notu and not a.json:
             print("terzi: taslağın sonundaki yazar notu metinden ayrıldı, düzeltilmedi:\n" + sonuc.yazar_notu,
                   file=sys.stderr)
+        if yalin:
+            print(f"terzi: {a.tur} türünde bu yolda anlam denetimi yapılmadı. Sonucu taslakla karşılaştırın; sayı, ad, kod "
+                  f"ve bağlantı farkları için: {os.environ.get('KT_KOMUT') or 'python3 -m terzi'} anlam TASLAK.md SONUC.md",
+                  file=sys.stderr)
+        if sonuc.acik_bulgular:
+            print(_acik_bulgu_metni(sonuc.acik_bulgular), file=sys.stderr)
+            return ACIK_BULGU
         return 0
     if a.komut == "kurallar":
         ks = kurallar()
